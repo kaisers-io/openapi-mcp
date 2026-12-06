@@ -42,12 +42,12 @@ describe('image options (#14)', () => {
     ).rejects.toThrow('--image-dir-max-bytes "1MB" is below');
   });
 
-  it('refuses file mode on a non-loopback --http-host', async () => {
+  it('refuses file mode for clients on other machines (oauth mode)', async () => {
     await expect(
-      resolveImageResponses({ ...base, mode: 'file', homeDir: homeOf(), httpHost: '0.0.0.0' }),
-    ).rejects.toThrow('--image-responses file cannot be used with a non-loopback --http-host');
+      resolveImageResponses({ ...base, mode: 'file', homeDir: homeOf(), remoteClients: true }),
+    ).rejects.toThrow('--image-responses file cannot be used with --http-auth oauth');
     await expect(
-      resolveImageResponses({ ...base, mode: 'file', homeDir: homeOf(), httpHost: '127.0.0.1' }),
+      resolveImageResponses({ ...base, mode: 'file', homeDir: homeOf(), remoteClients: false }),
     ).resolves.toMatchObject({ mode: 'file' });
   });
 

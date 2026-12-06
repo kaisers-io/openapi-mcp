@@ -59,6 +59,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--deny "route:* /**"` stop the start with a usage error that names the working form. The
   same holds for `--allow`, `--omit-unsupported-parameters`, `--deep-object-indices` and
   `--omit-output-schema`. To deny every operation, use `--deny "path:/**"`.
+- **`--uploads` and `--image-responses file` are refused with `--http-auth oauth` on every bind
+  address.** An OAuth server can serve clients on other machines also on a loopback bind, behind
+  a reverse proxy on the same host, so neither folder is offered in this mode. The startup
+  warning about a missing `--oauth-required-scope` now appears on every bind address too. Use
+  `--image-responses inline` and base64 binary fields for an OAuth server; stdio and
+  static-token `--http` keep both folders.
 
 ### Changed
 

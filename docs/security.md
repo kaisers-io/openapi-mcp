@@ -386,8 +386,9 @@ anything in it:
 The server does not scan uploaded bytes for registered secrets. Keep only files meant to be
 sent in the folder.
 
-The server refuses `--uploads` together with a non-loopback `--http-host`, so a remote client
-cannot make it send this machine's files.
+The server refuses `--uploads` together with `--http-auth oauth`, so a remote client cannot make
+it send this machine's files. OAuth mode serves clients on other machines whatever the bind
+address: a reverse proxy on the same host reaches a loopback listener too.
 
 ### Failed writes and retries
 
@@ -566,8 +567,8 @@ the startup.
   not give each user their own authorization at the upstream API. Every authenticated caller
   acts with your single upstream identity (`--header-env` or `--upstream-oauth-*`), so
   `--oauth-required-scope` is the only per-user control. Without it, any token the issuer
-  mints for `--oauth-audience` grants access to every tool. On a non-loopback `--http-host`
-  the server says so in a startup warning.
+  mints for `--oauth-audience` grants access to every tool. The server says so in a startup
+  warning, on every bind address.
 - **No sessions to take over.** The transport is stateless. The server issues no
   `Mcp-Session-Id` and keeps no state between requests, so one caller cannot use another
   caller's session. The server authenticates every request on its own.

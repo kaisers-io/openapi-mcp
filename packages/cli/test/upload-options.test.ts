@@ -34,10 +34,10 @@ describe('upload options (#29)', () => {
     await expect(resolveUploadOptions(input)).resolves.toBeUndefined();
   });
 
-  it('refuses a non-loopback --http-host', async () => {
-    const input = { ...inputOf(homeOf()), httpHost: '0.0.0.0' };
+  it('refuses clients on other machines (oauth mode)', async () => {
+    const input = { ...inputOf(homeOf()), remoteClients: true };
     await expect(resolveUploadOptions(input)).rejects.toThrow(
-      '--uploads cannot be used with a non-loopback --http-host',
+      '--uploads cannot be used with --http-auth oauth',
     );
   });
 

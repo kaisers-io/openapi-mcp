@@ -231,6 +231,35 @@ describe('serve --http --http-auth oauth', () => {
     expect(serve.stderr()).toMatch(message);
   });
 
+  // OAuth mode serves remote clients even on the default loopback bind (a
+  // reverse proxy on the same host), so neither folder may be offered there
+  it.each<[string, readonly string[], string]>([
+    ['--uploads', ['--uploads'], '--uploads cannot be used with --http-auth oauth'],
+    [
+      '--image-responses file',
+      ['--image-responses', 'file'],
+      '--image-responses file cannot be used with --http-auth oauth',
+    ],
+  ])('refuses %s in oauth mode on a loopback bind', async (_label, args, message) => {
+    const serve = await spawnServe([
+      '--base-url',
+      'http://127.0.0.1:1',
+      '--http',
+      '--port',
+      '4384',
+      '--http-auth',
+      'oauth',
+      '--oauth-issuer',
+      'https://a.example',
+      '--oauth-audience',
+      'https://mcp.example.test/mcp',
+      ...args,
+    ]);
+    const [code] = await serve.exited;
+    expect(code).toBe(2);
+    expect(serve.stderr()).toContain(message);
+  });
+
   it('fails startup when the authorization server cannot be discovered', async () => {
     const serve = await spawnServe([
       '--base-url',
@@ -326,28 +355,34 @@ describe('serve --http --http-auth oauth', () => {
     expect(serve.stderr()).not.toMatch(/no --oauth-required-scope/u);
   }, 20_000);
 
-  it('warns at startup when a network bind requires no scope', async () => {
-    const issuer = await startIssuer();
-    const upstream = await startUpstream();
-    const serve = await spawnServe([
-      '--base-url',
-      `http://127.0.0.1:${String(upstream.port)}`,
-      '--trust-spec-updates',
-      '--http',
-      '--port',
-      '4383',
-      '--http-host',
-      '0.0.0.0',
-      '--http-auth',
-      'oauth',
-      '--oauth-issuer',
-      issuer,
-      '--oauth-audience',
-      'https://mcp.example.test/mcp',
-    ]);
-    await waitForListener(4383, 'mcp.example.test');
-    expect(serve.stderr()).toMatch(
-      /no --oauth-required-scope is set, so every access token .* grants full access to all tools/u,
-    );
-  }, 20_000);
+  it.each<[string, readonly string[]]>([
+    ['a network bind', ['--http-host', '0.0.0.0']],
+    ['the loopback bind', []],
+  ])(
+    'warns at startup when %s requires no scope',
+    async (_label, bind) => {
+      const issuer = await startIssuer();
+      const upstream = await startUpstream();
+      const serve = await spawnServe([
+        '--base-url',
+        `http://127.0.0.1:${String(upstream.port)}`,
+        '--trust-spec-updates',
+        '--http',
+        '--port',
+        '4383',
+        ...bind,
+        '--http-auth',
+        'oauth',
+        '--oauth-issuer',
+        issuer,
+        '--oauth-audience',
+        'https://mcp.example.test/mcp',
+      ]);
+      await waitForListener(4383, 'mcp.example.test');
+      expect(serve.stderr()).toMatch(
+        /no --oauth-required-scope is set, so every access token .* grants full access to all tools/u,
+      );
+    },
+    20_000,
+  );
 });

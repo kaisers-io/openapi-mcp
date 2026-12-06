@@ -307,12 +307,16 @@ export const createOAuthGuard = async (
   return { allowedOrigins: new Set(), allowedHost: oauth.publicHost, oauth };
 };
 
+// OAuth mode serves clients on other machines whatever the bind address: a
+// reverse proxy on the same host reaches a loopback listener. Static-token
+// mode binds loopback only and has one client, the operator's own.
+const servesRemoteClients = (config: HttpConfig | undefined): boolean =>
+  config?.auth.kind === 'oauth';
+
 // Without a required scope, ANY token the issuer mints for this audience
-// gets full access — fine on loopback, worth saying out loud on a network.
+// gets full access to every tool: worth saying out loud.
 const noRequiredScopeWarning = (config: HttpConfig): string[] =>
-  config.auth.kind === 'oauth' &&
-  config.auth.requiredScopes.length === 0 &&
-  !LOOPBACK_ADDRESSES.has(config.hostname)
+  config.auth.kind === 'oauth' && config.auth.requiredScopes.length === 0
     ? [
         `oauth: no --oauth-required-scope is set, so every access token ${config.auth.issuer} issues for ${config.auth.audience} grants full access to all tools; pass --oauth-required-scope to restrict it`,
       ]
@@ -543,7 +547,7 @@ const loadApi = async (
     source: args.source,
     cwd: ctx.cwd(),
     ...(args.options.cacheKey === undefined ? {} : { cacheKey: args.options.cacheKey }),
-    ...(httpConfig === undefined ? {} : { httpHost: httpConfig.hostname }),
+    remoteClients: servesRemoteClients(httpConfig),
     maxBytes: apiConfig.maxResponseBytes,
     now: ctx.now(),
   };
@@ -1147,7 +1151,7 @@ const executorConfigOf = async (
     source: args.source,
     cwd: ctx.cwd(),
     ...(args.options.cacheKey === undefined ? {} : { cacheKey: args.options.cacheKey }),
-    ...(httpConfig === undefined ? {} : { httpHost: httpConfig.hostname }),
+    remoteClients: servesRemoteClients(httpConfig),
   });
   return {
     baseUrl: resolvedBase.url.toString(),

@@ -138,7 +138,7 @@ takes every serve option`. Run `check` with the full serve command line instead.
 | `single OAuth scope tokens` | an `--oauth-required-scope` with a space or quote | one flag per scope |
 | `must be an absolute URL`, `must not contain credentials, a query string or a fragment`, `(http is accepted only for a loopback host)` | `--oauth-issuer`, `--oauth-audience` or the issuer's `jwks_uri` is not a plain `https` URL | the URLs from the authorization server's docs |
 | `cannot discover the authorization server metadata`, `has no jwks_uri`, `cannot load a usable JWKS` | the issuer URL is wrong or unreachable | check `--oauth-issuer` with the user |
-| `--uploads cannot be used with a non-loopback --http-host`, `--image-responses file cannot be used with a non-loopback --http-host` | a remote client could read or fill this machine's folders | use these over stdio or loopback only |
+| `--uploads cannot be used with --http-auth oauth`, `--image-responses file cannot be used with --http-auth oauth` | OAuth mode serves clients on other machines on any bind address, also behind a reverse proxy on the same host; a remote client could read or fill this machine's folders | use these over stdio or static-token `--http` only; for an OAuth server, drop `--uploads` (send base64) and use `--image-responses inline` |
 | `needs a home directory`, `cannot resolve the home directory`, `is not a plain directory`, `belongs to another user`, `changed while it was being opened` | the upload or image folder cannot be used | a home directory the user owns, without a file or link in the folder's place |
 
 ## Egress, filters and the cache

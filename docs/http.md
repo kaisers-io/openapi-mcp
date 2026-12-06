@@ -93,7 +93,8 @@ Every caller uses the operator's single upstream credential, here `API_TOKEN`. O
 who may use this server, not what each person may do at the upstream API. Without
 `--oauth-required-scope`, any token the issuer mints for the audience grants every tool, and
 the server prints a startup warning about it. `--uploads` and `--image-responses file` cannot
-be combined with a non-loopback `--http-host`.
+be combined with `--http-auth oauth`, on any bind address: behind a reverse proxy on the same
+host, a loopback listener serves clients on other machines too.
 
 [security.md](security.md#oauth-resource-server-mode-opt-in) describes token validation, key
 discovery, the JWKS cache and the deployment rules in full.

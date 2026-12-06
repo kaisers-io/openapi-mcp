@@ -78,5 +78,5 @@ media type. Ask the user before either flag:
   next to the file, such as its metadata; the agent passes it as a JSON object and the server
   sends it as a JSON part.
 
-Both need a home directory, and `--uploads` and `file` mode are refused on a non-loopback
-`--http-host`, since a remote client could then read or fill this machine's folders.
+Both need a home directory, and `--uploads` and `file` mode are refused with `--http-auth oauth`
+on any bind address, since a remote client could then read or fill this machine's folders.

@@ -147,9 +147,9 @@ Both features are explained in [requests-and-responses.md](requests-and-response
 
 | Flag | Repeatable | Meaning | Default |
 |---|---|---|---|
-| `--image-responses <mode>` | no | what happens to a PNG, JPEG, GIF or WebP image from the upstream: `off` (a tool error), `inline` (an MCP image) or `file` (saved under `images/<api>/` and its path returned); `file` cannot be combined with an `--http-host` that is not loopback; see [Image responses](#image-responses) | `off` |
+| `--image-responses <mode>` | no | what happens to a PNG, JPEG, GIF or WebP image from the upstream: `off` (a tool error), `inline` (an MCP image) or `file` (saved under `images/<api>/` and its path returned); `file` cannot be combined with `--http-auth oauth`; see [Image responses](#image-responses) | `off` |
 | `--image-dir-max-bytes <size>` | no | with `--image-responses file`: the most the image folder of one API may hold; the server deletes its own oldest images first; at least `5MB`, the largest size of one image | `100MB` |
-| `--uploads` | no | let binary request fields also take `{"file": "<name>"}` for a file read from `uploads/<api>/` instead of base64; cannot be combined with an `--http-host` that is not loopback; see [Binary bodies and uploads](#binary-bodies-and-uploads) | off |
+| `--uploads` | no | let binary request fields also take `{"file": "<name>"}` for a file read from `uploads/<api>/` instead of base64; cannot be combined with `--http-auth oauth`; see [Binary bodies and uploads](#binary-bodies-and-uploads) | off |
 
 ### Several-API flags
 

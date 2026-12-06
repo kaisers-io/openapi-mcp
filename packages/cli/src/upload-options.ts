@@ -15,8 +15,6 @@ import type { Uploads } from '@kaisers-io/openapi-mcp-core';
 // Files in the folder older than this go at startup
 export const UPLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1']);
-
 // Named like the spec cache entry (the spec source and --cache-key)
 export const uploadDirOf = (homeDir: string, canonicalSource: string, cacheKey?: string): string =>
   join(homeDir, '.kaisers-io', 'openapi-mcp', 'uploads', cacheNamespace(canonicalSource, cacheKey));
@@ -35,7 +33,8 @@ export type UploadOptionsInput = {
   source: string;
   cwd: string;
   cacheKey?: string;
-  httpHost?: string;
+  // OAuth mode over HTTP: its clients can be on other machines
+  remoteClients?: boolean;
   // The request body budget, which an upload counts against
   maxBytes: number;
   now: number;
@@ -50,8 +49,8 @@ export const uploadFolderPath = (input: UploadOptionsInput): string | undefined 
     return undefined;
   }
   // A remote client could make this machine's files be sent
-  if (input.httpHost !== undefined && !LOOPBACK_ADDRESSES.has(input.httpHost)) {
-    throw usageError('--uploads cannot be used with a non-loopback --http-host');
+  if (input.remoteClients === true) {
+    throw usageError('--uploads cannot be used with --http-auth oauth');
   }
   if (input.homeDir === undefined || input.homeDir === '') {
     throw usageError('--uploads needs a home directory for its upload folder');
