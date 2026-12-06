@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   registered secret, the error says `(withheld)` instead of the media type.
 - **A digit-only secret of 16 or more digits is compared by value** with every number in a
   structured result, however the number is written.
+- **An API key sent as the HTTP Basic user name is redacted.** With an empty password, as in
+  `--basic-auth-env API_KEY` or `--spec-basic-auth-env USER_ENV`, the server removes the user
+  name from output at any length, like a `--header-env` value. With a password shorter than 8
+  characters, such as a placeholder `X`, it removes a user name of 8 or more characters. A user
+  name with a longer password stays an identifier.
 
 ### Changed
 

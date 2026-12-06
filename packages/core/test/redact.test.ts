@@ -175,6 +175,33 @@ describe('createRedactor — credentials derived from an auth-scheme value (kais
     },
   );
 
+  it('redacts the user-id of a Basic secret with an empty password (an API key as user name)', () => {
+    const key = 'sk_test_example/key+not-a-secret';
+    const redactor = createRedactor([basic('Basic', `${key}:`)]);
+    expect(redactor.redactString(`invalid api key ${key}`)).toBe('invalid api key [redacted]');
+    expect(redactor.redactString(encodeURIComponent(key))).toBe('[redacted]');
+    expect(redactor.redactString(Buffer.from(key).toString('base64'))).toBe('[redacted]');
+    expect(redactor.scanForSecret({ error: key })).toBe(true);
+  });
+
+  it('redacts the user-id of a Basic secret with a dummy password shorter than 8 chars', () => {
+    const redactor = createRedactor([basic('Basic', 'example-key-not-a-secret:X')]);
+    expect(redactor.redactString('key example-key-not-a-secret')).toBe('key [redacted]');
+    // A short user-id with a short password stays an identifier.
+    const short = createRedactor([basic('Basic', 'alice:X')]);
+    expect(short.redactString('unknown user alice')).toBe('unknown user alice');
+  });
+
+  it('redacts a short user-id with an empty password, like the same value in a header', () => {
+    const redactor = createRedactor([basic('Basic', 'abc123:')]);
+    expect(redactor.redactString('invalid api key abc123')).toBe('invalid api key [redacted]');
+    expect(redactor.scanForSecret({ error: 'abc123' })).toBe(true);
+    expect(createRedactor(['abc123']).redactString('key abc123')).toBe('key [redacted]');
+    expect(() => createRedactor([basic('Basic', 'red:')])).toThrow(
+      /substring of the redaction marker/u,
+    );
+  });
+
   it('splits a Basic password at the FIRST colon (RFC 7617: the user-id has none)', () => {
     const redactor = createRedactor([basic('Basic', 'bob:pass:with:colons')]);
     expect(redactor.redactString('pw=pass:with:colons')).toBe('pw=[redacted]');

@@ -24,7 +24,7 @@ const AUTH_CREDENTIALS_RE = /^(?<scheme>[!#$%&'*+.^_`|~0-9A-Za-z-]+)[ \t]+(?<cre
 const strictUtf8 = new TextDecoder('utf-8', { fatal: true });
 
 // RFC 7617 §2: `Basic base64(user-id ":" password)`. Returns the decoded
-// `user:pass` and the password, or nothing when the credential is not
+// `user:pass`, the password and the user-id, or nothing when the credential is not
 // canonical Base64 (Buffer.from is lenient — it skips invalid characters —
 // so the round-trip check rejects anything that is not exactly what an
 // encoder would have produced) or carries no colon.
@@ -42,7 +42,7 @@ const basicParts = (credential: string): string[] => {
   // RFC 7617 §2: the user-id cannot contain a colon, so the FIRST colon is
   // the separator and the password may itself contain colons.
   const colon = decoded.indexOf(':');
-  return colon === -1 ? [] : [decoded, decoded.slice(colon + 1)];
+  return colon === -1 ? [] : [decoded, decoded.slice(colon + 1), decoded.slice(0, colon)];
 };
 
 // The secrets DERIVED from one registered value, beyond the value itself.
@@ -50,12 +50,15 @@ const basicParts = (credential: string): string[] => {
 // an upstream that echoes the credential ("invalid api key <token>") echoes
 // only the part after the scheme — so that part is a secret in its own
 // right. For Basic, the decoded `user:pass` and the password are, too
-// (login-failure messages commonly name them). The user-id ALONE is never
-// derived: it is an identifier, not a secret, and is often a short common
-// word. Every derived part shorter than MIN_VARIANT_LENGTH is dropped, so a
-// short password or token fragment cannot become a needle that redacts
-// ordinary text or collides with the marker (the marker guard in
-// createRedactor still runs over every derived needle — fail closed).
+// (login-failure messages commonly name them). The user-id ALONE is an
+// identifier, unless the password is too short to be a needle (a dummy such
+// as `X`): then the user-id is the credential (an API key as user name).
+// Every derived part shorter than MIN_VARIANT_LENGTH is dropped, so a short
+// password or token fragment cannot become a needle that redacts ordinary
+// text. Except: with an EMPTY password the user-id is the whole credential
+// (`--basic-auth-env API_KEY`), kept at any length like a --header-env value.
+// The marker guard in createRedactor still runs over every derived needle
+// (fail closed).
 // Auth-scheme matching is case-insensitive (RFC 9110 §11.1).
 //
 // This lives HERE rather than at registration (api-options.ts) on purpose:
@@ -69,6 +72,9 @@ export const derivedSecretsOf = (secret: string): string[] => {
     return [];
   }
   const { scheme = '', credential = '' } = match.groups ?? {};
-  const parts = [credential, ...(scheme.toLowerCase() === 'basic' ? basicParts(credential) : [])];
-  return parts.filter((part) => part.length >= MIN_VARIANT_LENGTH);
+  const [userPass = '', password = '', user = ''] =
+    scheme.toLowerCase() === 'basic' ? basicParts(credential) : [];
+  const needed = password.length >= MIN_VARIANT_LENGTH ? password : user;
+  const parts = [credential, userPass, needed].filter((part) => part.length >= MIN_VARIANT_LENGTH);
+  return password === '' && user !== '' ? [...parts, user] : parts;
 };

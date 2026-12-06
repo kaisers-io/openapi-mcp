@@ -184,7 +184,10 @@ checks:
   - For a value shaped like an `Authorization` credential (`<scheme> <credential>`, for example
     `Bearer <token>`), it also removes the bare credential. For `Basic` it also removes the
     decoded `user:password` and the password alone, each only when it has 8 or more characters.
-    The user name alone does not count as secret.
+    The user name alone counts as secret only where it is the credential: with an empty
+    password it is removed at any length, like a `--header-env` value; with a password shorter
+    than 8 characters (a placeholder such as `X`) it is removed when it has 8 or more characters.
+    Otherwise it is an identifier and stays.
   - The server rejects an empty secret at startup, so the redactor never silently redacts
     nothing. A secret over 8,192 characters is rejected too.
 - The server registers OAuth2 access tokens it obtains at runtime (`--upstream-oauth-*`) with

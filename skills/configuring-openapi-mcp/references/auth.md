@@ -32,6 +32,8 @@ top-level list in the output) gives the flag for each scheme an exposed operatio
 |---|---|---|
 | `http` `bearer` | `--header-env Authorization=VAR` | `Bearer <token>` |
 | `http` `basic` | `--basic-auth-env USER_VAR:PASSWORD_VAR` | the user name and the password, in two variables |
+| `http` `basic` with a key as user name and no password | `--basic-auth-env KEY_VAR` | the key; redacted from output at any length |
+| `http` `basic` with a key as user name and a placeholder password such as `X` | `--basic-auth-env KEY_VAR:PW_VAR` | the key and the placeholder; the key is redacted from output when it has 8 or more characters |
 | `apiKey` in header `X-Key` | `--header-env X-Key=VAR` | the key |
 | `apiKey` in cookie `sid` | `--header-env Cookie=VAR` | `sid=<value>`; several cookies joined with `; ` |
 | `oauth2` with `clientCredentials` | `--upstream-oauth-client-id-env ID_VAR --upstream-oauth-client-secret-env SECRET_VAR` | client ID, client secret |

@@ -25,7 +25,7 @@ have to encode it yourself. `USER_ENV` alone sends an empty password. It can't b
 `--spec-header-env Authorization=...`, and it follows the same rules as a `--spec-header-env`
 value: no cleartext `http` to a host that isn't loopback, and a cache key unique per account.
 The encoded header, the decoded `user:password` and the password are redacted, as with
-`--basic-auth-env`; the user name alone is not, since it is an identifier.
+`--basic-auth-env`. The user name alone follows the `--basic-auth-env` rule below.
 
 An authenticated spec also needs `--cache-key` or `--trust-spec-updates`. See
 [Spec updates and the cache](spec-updates.md#the-cache-key-rule).
@@ -159,9 +159,12 @@ key as the user name and no password, name only the user variable: `--basic-auth
 The user name cannot contain `:`, because HTTP Basic auth separates the two at the first one.
 The server treats the header like a `--header-env` credential: it is never sent over cleartext
 `http` without `--allow-insecure-http`, it cannot be combined with another `Authorization`
-header or `--upstream-oauth-*`, and the redaction covers the header, the user name and the
-password. `--header-env Authorization=VAR` with a variable that holds the finished
-`Basic <base64 of user:password>` value works as well.
+header or `--upstream-oauth-*`, and the redaction covers the header, the decoded
+`user:password` and the password (8 or more characters). The user name alone is redacted where
+it is the credential: at any length with an empty password, as with `--basic-auth-env API_KEY`,
+and from 8 characters on with a password shorter than 8 characters, such as a placeholder `X`.
+Otherwise it is an identifier and is not redacted. `--header-env Authorization=VAR` with a
+variable that holds the finished `Basic <base64 of user:password>` value works as well.
 
 To see what an API expects, run `openapi-mcp tools --spec <url|file>`. It prints one `auth:` line
 per security scheme of the spec with the flag to use, for example:
