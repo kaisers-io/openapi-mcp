@@ -359,3 +359,42 @@ describe('a long all-digit credential', () => {
     expect(error.message).toContain('header "Authorization"');
   });
 });
+
+describe('a spec fetch that fails after a redirect into a path that holds the credential', () => {
+  // Serves the given responses in order; the last one repeats
+  const responses = (made: readonly (() => Response)[]): SpecFetcher => {
+    let index = 0;
+    return (() => {
+      const response = made[Math.min(index, made.length - 1)]!();
+      index += 1;
+      return Promise.resolve(response);
+    }) as unknown as SpecFetcher;
+  };
+  const redirect = (): Response =>
+    new Response(null, {
+      status: 302,
+      headers: { location: `https://api.example.com/${TOKEN}/openapi.json` },
+    });
+  const notFound = (): Response => new Response('missing', { status: 404 });
+
+  it('never shows the credential in the error of a first run', async () => {
+    const fetched = deps(memoryCacheFs(), responses([redirect, notFound]));
+    const error = await rejection(runSpecPipeline(specUrl, opts(), fetched));
+    expect(error.message).toContain('HTTP 404');
+    expect(error.message).not.toContain(TOKEN);
+  });
+
+  it('never shows the credential in the warning of a failed refresh', async () => {
+    const fs = memoryCacheFs();
+    const ok = (): Response => new Response(spec('Lists orders.'));
+    await runSpecPipeline(specUrl, opts(), deps(fs, responses([ok])));
+    const later = await runSpecPipeline(
+      specUrl,
+      opts({ nowMs: 10_000_000 }),
+      deps(fs, responses([redirect, notFound])),
+    );
+    expect(later.cacheStatus).toBe('stale');
+    expect(later.warnings.join('\n')).toContain('HTTP 404');
+    expect(JSON.stringify(later)).not.toContain(TOKEN);
+  });
+});

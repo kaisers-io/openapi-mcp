@@ -177,24 +177,20 @@ const enforceOperationBudget = (spec: NormalizedSpec): void => {
 // on the parsed document before validation, so no validation or $ref error
 // can quote it (what JSON and YAML escapes spell is only readable there). A
 // parse error comes before that check, so with a spec credential set it
-// leaves out the source text. Errors still pass the redactor on the way out.
+// leaves out the source text. The caller's catch redacts every error.
 const processSpecText = async (
   text: string,
   specHeaders: readonly ResolvedHeader[],
   warnings: string[],
 ): Promise<ProcessedSpec> => {
-  try {
-    checkSpecCredentialText(text, specHeaders);
-    const parsed = parseSpecText(text, { withSource: specHeaders.length === 0 });
-    checkSpecCredential(parsed, specHeaders, warnings);
-    const validated = await validateSpecDocument(parsed);
-    checkRefs(validated.document);
-    const spec = normalizeSpec(validated.document, validated.version);
-    enforceOperationBudget(spec);
-    return { spec, document: validated.document };
-  } catch (error) {
-    throw redactSpecCredential(error, specHeaders);
-  }
+  checkSpecCredentialText(text, specHeaders);
+  const parsed = parseSpecText(text, { withSource: specHeaders.length === 0 });
+  checkSpecCredential(parsed, specHeaders, warnings);
+  const validated = await validateSpecDocument(parsed);
+  checkRefs(validated.document);
+  const spec = normalizeSpec(validated.document, validated.version);
+  enforceOperationBudget(spec);
+  return { spec, document: validated.document };
 };
 
 // A cached document is already parsed, so this path skips that. It also does
@@ -498,7 +494,11 @@ const runSpecPipelineOnce = async (
         );
       }
     }
-  } catch (error) {
+  } catch (error_) {
+    // Every diagnostic of the fetch and the processing passes here, as an
+    // error or a warning: a redirect target, an HTTP failure or a parse error
+    // can carry the spec credential back
+    const error = redactSpecCredential(error_, opts.specHeaders);
     if (cached === undefined) {
       throw error;
     }
