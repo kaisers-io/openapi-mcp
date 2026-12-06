@@ -3,6 +3,12 @@
 How to move a server entry from an older `openapi-mcp` version to a newer one. Details:
 [CHANGELOG.md](https://github.com/kaisers-io/openapi-mcp/blob/main/CHANGELOG.md).
 
+## Contents
+
+- [Procedure](#procedure)
+- [Changes the CLI reports](#changes-the-cli-reports)
+- [Changes without an error](#changes-without-an-error)
+
 ## Procedure
 
 1. Read every section between the configured and the target version in the CHANGELOG at the
