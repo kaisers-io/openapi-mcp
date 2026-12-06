@@ -602,6 +602,9 @@ ignored.
 A concrete path matches before a template, as OpenAPI defines. Templates are not ranked against
 each other: when two templates match and one of them is not exposed, the server refuses the
 request. Matching that ignores letter case can only add a refusal, never allow a request.
+That holds for the base path too: only the base path as configured, letter case included, puts
+a request on the API (RFC 9110 §4.2.3 compares every part of a URL but the scheme and host
+case-sensitively).
 
 The same holds for the ways common servers rewrite a path before routing. The server tries each
 of these readings:
@@ -660,8 +663,10 @@ path on the API that matches no operation. The tool error then says that the ori
 reached the upstream and may have been applied.
 
 The server does not follow a redirect off the API (another origin, or outside the base path)
-unless `serve` runs with `--allow-offsite-redirects`. The egress policy applies either way, and
-the server authorizes a later hop back onto the API again.
+unless `serve` runs with `--allow-offsite-redirects`. A path that matches the base path only in
+another letter case counts as off the API. The egress policy applies either way, and the server
+authorizes a later hop back onto the API again. Even with the opt-in, no reading of an offsite
+path that matches the base path in any letter case may reach an excluded operation.
 
 ### Cost and limits
 

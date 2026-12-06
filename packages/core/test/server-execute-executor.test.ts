@@ -2661,6 +2661,29 @@ describe('createExecutor — one configuration per API', () => {
       ['https://api.example.test/crm/things/1', undefined],
     ]);
   });
+
+  it('keeps an API credential off a path that matches its base only in another letter case', async () => {
+    const { deps, calls } = recordingTransport((call) =>
+      call.url === 'https://api.example.test/shop/things/1'
+        ? new Response(undefined, { status: 302, headers: { location: '/SHOP/things/1' } })
+        : jsonResponse(200, { id: 1 }),
+    );
+    const scoped = baseConfig({
+      baseUrl: 'https://api.example.test/shop',
+      secretHeaders: [
+        { name: 'authorization', value: 'Bearer example-token-not-a-secret', envVar: 'SHOP_TOKEN' },
+      ],
+      allowOffsiteRedirects: true,
+      credentialScope: 'api',
+      validators,
+    });
+    const executor = createExecutor(scoped, deps);
+    await executor(getThing, { id: '1' }, freshSignal());
+    expect(calls.map((call) => [call.url, call.init.headers?.['authorization']])).toStrictEqual([
+      ['https://api.example.test/shop/things/1', 'Bearer example-token-not-a-secret'],
+      ['https://api.example.test/SHOP/things/1', undefined],
+    ]);
+  });
 });
 
 // A secret header over http to a loopback name passes the cleartext gate by

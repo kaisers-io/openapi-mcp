@@ -412,6 +412,14 @@ describe('hopAuthorizer', () => {
     // Back on the API, a later hop is checked again
     expect(lenient(at('/api/denied'), 'GET', 2)).toBe('redirect-refused');
   });
+
+  it('takes a base path in another letter case as off the API, and still refuses through it', () => {
+    expect(strict(at('/API/other'), 'GET', 1)).toBe('redirect-offsite');
+    expect(strict(at('/Api/safe'), 'GET', 0)).toBe('route-refused');
+    expect(lenient(at('/API/other'), 'GET', 1)).toBeUndefined();
+    expect(lenient(at('/API/denied'), 'GET', 1)).toBe('redirect-refused');
+    expect(lenient(at('/API/nowhere'), 'GET', 1)).toBe('redirect-refused');
+  });
 });
 
 // Review of #40: an upstream may decode an encoded separator, resolve the dot
@@ -459,6 +467,11 @@ describe('hopAuthorizer — other readings of a path', () => {
     expect(strict(at('/api/items/..%2F..%2Fother'), 'GET', 0)).toBe('route-refused');
     expect(strict(at('/api/items/..%2F..%2Fother'), 'GET', 1)).toBe('redirect-offsite');
     expect(authorizer('/api', true)(at('/api/items/..%2F..%2Fother'), 'GET', 1)).toBeUndefined();
+    // Also when it climbs back into the base path in another letter case
+    expect(strict(at('/api/items/..%2F..%2FAPI%2Fitems%2F7'), 'GET', 1)).toBe('redirect-offsite');
+    const lenient = authorizer('/api', true);
+    expect(lenient(at('/api/items/..%2F..%2FAPI%2Fitems%2F7'), 'GET', 1)).toBeUndefined();
+    expect(lenient(at('/api/items/..%2F..%2FAPI%2Fdenied'), 'GET', 1)).toBe('redirect-refused');
   });
 
   it('treats a percent-encoded or differently cased base path as on the API', () => {
@@ -563,13 +576,15 @@ describe('hopAuthorizer — combined readings', () => {
   });
 
   it('still allows the exposed operation in those spellings', () => {
-    for (const path of ['/api/items/7', '/API/items/7', '/api/items/a%2Fb']) {
+    for (const path of ['/api/items/7', '/api/items/a%2Fb']) {
       expect([path, authorizer(false)(new URL(path, origin), 'GET', 1)]).toEqual([path, undefined]);
     }
-    // Off the API as written: allowed only with the opt-in, and then only
-    // because the decoded reading is an exposed operation
-    expect(authorizer(false)(new URL('/%61pi/items/7', origin), 'GET', 1)).toBe('redirect-offsite');
-    expect(authorizer(true)(new URL('/%61pi/items/7', origin), 'GET', 1)).toBeUndefined();
+    // Off the API as written, encoded or in another case: allowed only with
+    // the opt-in, and then only because that reading is an exposed operation
+    for (const path of ['/%61pi/items/7', '/API/items/7']) {
+      expect(authorizer(false)(new URL(path, origin), 'GET', 1)).toBe('redirect-offsite');
+      expect(authorizer(true)(new URL(path, origin), 'GET', 1)).toBeUndefined();
+    }
   });
 });
 

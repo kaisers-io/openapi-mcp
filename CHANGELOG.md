@@ -65,6 +65,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warning about a missing `--oauth-required-scope` now appears on every bind address too. Use
   `--image-responses inline` and base64 binary fields for an OAuth server; stdio and
   static-token `--http` keep both folders.
+- **Only the API base path as configured, letter case included, puts a request on the API.** A
+  path that matches the base path only in another letter case gets none of the API's credentials
+  with several APIs, and a redirect to it counts as leaving the API: it fails with `redirected
+  outside the API base URL` unless `serve` runs with `--allow-offsite-redirects`. Matching the
+  base path regardless of case now only adds refusals, as it already did for operation paths.
 
 ### Changed
 

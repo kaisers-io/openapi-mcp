@@ -8,10 +8,15 @@ describe('withinApi', () => {
   const shop = withinApi(new URL('https://api.example.test/shop/v1'));
   const at = (path: string): boolean => shop(new URL(`https://api.example.test${path}`));
 
-  it('accepts the base and paths below it, in any letter case', () => {
+  it('accepts the base and paths below it', () => {
     expect(at('/shop/v1')).toBe(true);
     expect(at('/shop/v1/orders/1')).toBe(true);
-    expect(at('/SHOP/V1/orders')).toBe(true);
+  });
+
+  it('refuses a path that matches the base only in another letter case', () => {
+    expect(at('/SHOP/V1/orders')).toBe(false);
+    expect(at('/shop/V1')).toBe(false);
+    expect(at('/shop/v1/..%2F..%2FSHOP/v1/orders')).toBe(false);
   });
 
   it('refuses another API on the same origin, a sibling prefix and another origin', () => {
