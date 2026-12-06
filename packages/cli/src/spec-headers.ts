@@ -12,7 +12,7 @@ export const SPEC_BASIC_AUTH_HELP =
 // The spec fetch's credential headers: --spec-header-env, and the
 // Authorization header --spec-basic-auth-env builds (issue #132). Both are
 // spec headers, so the cleartext gate, the cache isolation and the
-// redaction (which also covers the decoded user and password) apply alike.
+// redaction (which also covers the decoded parts, redact.ts) apply alike.
 export const resolveSpecHeaders = (
   opts: { specHeaderEnv: readonly string[]; specBasicAuthEnv?: string },
   env: Readonly<Record<string, string | undefined>>,

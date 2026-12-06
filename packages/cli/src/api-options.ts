@@ -516,8 +516,8 @@ const parseRequestTimeout = (raw: string): number => {
 // --basic-auth-env (RFC 7617): the Authorization header built from a user
 // name and a password, both read from the environment. It then is one more
 // secret header, so the cleartext gate, the conflict checks, the 401 hint and
-// the redaction (which also covers the decoded user and password, redact.ts)
-// treat it like a --header-env Authorization value.
+// the redaction (which also covers the decoded parts, see derivedSecretsOf in
+// redact.ts) treat it like a --header-env Authorization value.
 export const parseBasicAuth = (
   raw: string | undefined,
   env: Readonly<Record<string, string | undefined>>,
