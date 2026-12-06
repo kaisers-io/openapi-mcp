@@ -177,10 +177,10 @@ checks:
   - In structured results it also finds a secret made only of digits that the upstream sends
     as a JSON number, in any spelling (`987654321` or `9.87654321e8`). A secret of more than 15
     digits is longer than a double holds, so its JSON number parses to a rounded value; the
-    server compares such a number by value and also scans the body's source text, where the
-    digits are as sent. A `_fields` selection compares by value only: a field the caller did
-    not select never withholds it, and a secret inside a longer number token is caught only on
-    the full result.
+    server compares every number in such a result by value, however it is written, and also scans
+    the body's source text, where the digits are as sent. A `_fields` selection compares by value
+    only: a field the caller did not select never withholds it, and a secret inside a longer number
+    token is caught only on the full result.
   - For a value shaped like an `Authorization` credential (`<scheme> <credential>`, for example
     `Bearer <token>`), it also removes the bare credential. For `Basic` it also removes the
     decoded `user:password` and the password alone, each only when it has 8 or more characters.
@@ -276,14 +276,17 @@ checks:
   returns a truncated payload that would be silently invalid.
 - A binary or unknown media type is a tool error that names the media type. The one exception
   is `--image-responses` (off by default), which returns PNG, JPEG, GIF and WebP images; see
-  [Image responses](#image-responses).
+  [Image responses](#image-responses). The media type is scanned like a body, as the upstream
+  sent it and as shown, literally and decoded. If it holds a registered secret, the error says
+  `(withheld)` instead.
 - An upstream `4xx` or `5xx` response returns `isError: true` with the status and a short body
   excerpt, which goes through the same central redactor as everything else. A JSON body keeps
   up to the display budget, any other body 1 KB. An HTML page contributes its title and visible
   text, without `<head>`, `<style>` or `<script>`. If decoding the JSON escapes or entities of
-  any error body rebuilds a registered secret, the excerpt is dropped. For `401` and `403` the
-  server drops the body entirely and returns a message that names the environment variable to
-  check.
+  any error body rebuilds a registered secret, the excerpt is dropped. The same check runs on
+  the excerpt as shown, whole before it is cut and as returned.
+  For `401` and `403` the server drops the body entirely and returns a message that names the
+  environment variable to check.
 - On stdio, stdout carries only JSON-RPC messages, and every diagnostic goes to stderr. A host
   that reads stdout as the protocol stream never sees log output there.
 

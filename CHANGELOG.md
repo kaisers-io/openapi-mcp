@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **An upstream error excerpt is checked for a registered secret as it is shown**, literally and
+  decoded, whole and as returned. On a hit the error is reduced to its status.
+- **A media type an error quotes is checked like a body**, as sent and as shown. If it holds a
+  registered secret, the error says `(withheld)` instead of the media type.
+- **A digit-only secret of 16 or more digits is compared by value** with every number in a
+  structured result, however the number is written.
+
 ### Changed
 
 - **The CLI bundles undici 8.14.1**, which fixes thirteen vulnerabilities. Most sit in its
