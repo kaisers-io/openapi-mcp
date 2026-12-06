@@ -10,9 +10,9 @@ import type { PinnedDeps, PinnedErrorReason } from './pinned-dispatcher.ts';
 //
 // The token request goes through the SAME pinned transport as every API
 // call (DNS pinning, metadata always denied, private ranges only with
-// --allow-private-network, never "trusted"), as a POST — and pinnedRequest
-// refuses to follow any redirect of a write method, so a token endpoint
-// that redirects can never forward the client secret elsewhere.
+// --allow-private-network, never "trusted"), as a POST. It never follows a
+// redirect, 303 included (which pinnedRequest would otherwise follow as a
+// GET): the token comes from the token URL's own answer or not at all.
 //
 // Every access token is registered with the process redactor BEFORE it is
 // handed out, so it is scrubbed from every tool result, error and log line
@@ -94,6 +94,7 @@ const TRANSPORT_FAILURES: Readonly<Record<PinnedErrorReason, string>> = {
   // Route authorization binds API calls only; listed for completeness
   'route-refused': 'the token request was refused',
   'route-overlap': 'the token request was refused',
+  // The token request refuses every redirect hop (see fetchToken)
   'redirect-refused': 'the token endpoint redirected, which is never followed',
   'redirect-offsite': 'the token endpoint redirected, which is never followed',
 };
@@ -192,7 +193,6 @@ export const createClientCredentialsSource = (
       config.tokenUrl,
       {
         method: 'POST',
-        // Never sent cross-origin: a POST redirect is refused outright.
         headers: { sameOriginHeaders: headers, crossOriginHeaders: {} },
         body,
         baseTrusted: false,
@@ -205,6 +205,8 @@ export const createClientCredentialsSource = (
         // Shared by every waiting caller, so no one caller's cancellation
         // may abort it; the timeout still bounds it.
         signal: new AbortController().signal,
+        // Every redirect is refused before its target is requested.
+        authorizeHop: (_url, _method, hop) => (hop > 0 ? 'redirect-refused' : undefined),
       },
       transport,
     );
