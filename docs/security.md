@@ -132,7 +132,9 @@ checks:
   the spec credential is refused before it is cached, listed or served. The check looks for the
   parts the redactor derives from each `--spec-header-env` or `--spec-basic-auth-env` value:
   the whole value; the token after the scheme, from 8 characters; for Basic, the decoded
-  `user:password` and the password, each from 8 characters. Each part is matched as written
+  `user:password` and the password, each from 8 characters, and the user name where it is the
+  credential: at any length with an empty password, and from 8 characters with a password
+  shorter than 8 characters. Each part is matched as written
   and JSON-escaped, and from 8 characters also Base64-, Base64url- and percent-encoded. The spec
   text is read as written, with JSON escapes and markup entities decoded, and as tool output
   shows it, without invisible characters and link targets, with line breaks as spaces. A part

@@ -104,6 +104,21 @@ describe('a spec that holds the spec credential', () => {
     expect(cacheHolds(fs, password)).toBe(false);
   });
 
+  it.each([
+    ['an empty password', ''],
+    ['a password shorter than 8 characters', 'X'],
+  ])('is refused when it holds a Basic user name sent with %s', async (_name, password) => {
+    const user = 'shop-user-key-7c3e9b1d';
+    const basic = `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`;
+    const fs = memoryCacheFs();
+    const fetcher = sequenceFetcher([spec(`Log in as ${user}`)]);
+    const error = await rejection(
+      runSpecPipeline(specUrl, opts({ value: basic }), deps(fs, fetcher)),
+    );
+    expect(error).toMatchObject({ code: 'validation' });
+    expect(cacheHolds(fs, user)).toBe(false);
+  });
+
   it('serves the accepted baseline when a refresh holds it, and stores no candidate', async () => {
     for (const trustSpecUpdates of [false, true]) {
       const fs = memoryCacheFs();
