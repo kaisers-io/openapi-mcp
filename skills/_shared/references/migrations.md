@@ -52,6 +52,7 @@ These change behavior silently. Check each one that applies and tell the user.
 
 | Version | Change | What to do |
 |---|---|---|
+| Unreleased | A pagination hint is `next: null` when its next link (`Link` header or JSON:API `links.next`) holds a registered secret, literally or decoded. | Nothing in the config. |
 | 0.12.0 | The server sends a title, the spec's `info.title` (with several APIs, their names joined by ", "). The Codex desktop app shows it under Sources instead of "openapi-mcp". | Nothing in the config. `--server-title` sets another title. |
 | 0.12.0 | An XML response (`application/xml`, `application/...+xml`) comes back as text; it was a tool error. YAML stays unsupported. | Nothing in the config. An operation the user kept off the allow list for this reason can be allowed now. |
 | 0.12.0 | Three messages changed: the output schema mismatch adds a hint to the call log, `tools` names `check` for a serve option, and a private `servers` address from the spec is no longer called a "redirect target". | Nothing in the config. Update scripts that match the old texts. |

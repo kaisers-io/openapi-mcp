@@ -94,6 +94,7 @@ Nothing was sent after any of these.
 | `is not valid UTF-8`, `contains control characters`, `contains a character above U+00FF`, `is over the 8192-character header value budget` | the stored value cannot be a header; a second line counts as a control character | one line with the complete value (`Bearer <token>`) |
 | `the header file "<path>" could not be registered for redaction` | the value is part of `[redacted]`, or 256 runtime secrets are still in use | a real token; a restart empties the registry |
 | `its result was withheld because it contained a registered secret`, `its error details were withheld` | the API echoed a credential, also JSON-escaped, as markup entities (`&amp;`) or as a JSON number | do not retry; tell the user |
+| `pagination.next` is `null` although the API has more pages | the API put a credential into its next link, or gave no next link the tool's parameters can express | build the next call from the API's documented paging parameters; tell the user if a credential may be the cause |
 
 ## Images and uploads
 

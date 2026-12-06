@@ -198,6 +198,9 @@ checks:
   - The same decoding applies to every string and key of a structured result, of a `_fields`
     selection and of a forwarded response header. A header whose decoded value or name holds a
     secret is dropped; the other results are withheld.
+  - A pagination hint built from a next link (a `Link` header or a JSON:API `links.next`)
+    becomes `next: null` when the link as received holds a secret, literally or decoded, in
+    text and structured results alike, with or without `_fields`.
   - In structured results it also finds a secret made only of digits that the upstream sends
     as a JSON number, in any spelling (`987654321` or `9.87654321e8`). A secret of more than 15
     digits is longer than a double holds, so its JSON number parses to a rounded value; the

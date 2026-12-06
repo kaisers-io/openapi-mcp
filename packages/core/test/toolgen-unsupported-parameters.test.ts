@@ -409,6 +409,7 @@ describe('a tool built without its left-out parameters', () => {
         responseUrl: 'https://api.example.test/items',
         requestUrl: 'https://api.example.test/items',
         args: {},
+        secretIn: () => false,
       }).next;
     expect(hint('https://api.example.test/items?cursor=c2')).toStrictEqual({ cursor: 'c2' });
     // No next page rather than one that drops what the link asked for

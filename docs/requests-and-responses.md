@@ -570,7 +570,8 @@ The server finds the next page in this order:
    `has_more` with the last item's `id` maps to `starting_after`. A body cursor needs a
    structured result (an output schema), so a text-only result gets only the `Link` hint.
 
-A hint that the tool's own input schema would reject becomes `null`.
+A hint that the tool's own input schema would reject becomes `null`. So does a hint whose
+next link holds a registered secret ([Security](security.md)).
 
 ## Timeouts, concurrency and retries
 
