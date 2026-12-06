@@ -17,11 +17,19 @@ export type ScriptLimits = {
   stackBytes: number;
   // The worker's own JavaScript heap, which holds call results in transit
   workerHeapMb: number;
+  // One call's operation name, in UTF-16 code units (JavaScript's `length`):
+  // MCP recommends tool names of at most 128 characters, and every generated
+  // operation name is shorter. A longer name is refused in the worker before
+  // it is copied out of QuickJS, and again on the host before it is recorded.
+  nameChars: number;
   // The JSON text of one call's arguments, and of all call results a script
   // receives together: both are held outside the QuickJS heap on their way
   argsBytes: number;
   receivedBytes: number;
   resultBytes: number;
+  // The error text of a failed script, in UTF-16 code units: the size a tool
+  // error has. The worker cuts it before it posts it, the host again.
+  errorChars: number;
   logBytes: number;
 };
 

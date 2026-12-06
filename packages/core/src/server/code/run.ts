@@ -18,9 +18,11 @@ export const SCRIPT_LIMITS: ScriptLimits = {
   heapBytes: 48 * 1024 * 1024,
   stackBytes: 512 * 1024,
   workerHeapMb: 64,
+  nameChars: 128,
   argsBytes: 100_000,
   receivedBytes: 8 * 1024 * 1024,
   resultBytes: 50_000,
+  errorChars: 8192,
   logBytes: 10_000,
 };
 
@@ -39,11 +41,6 @@ export type NestedCall = (
 // call the worker refused (a budget) never reaches the host, so it has none.
 export type CallStatus = 'ok' | 'error' | 'cancelled';
 
-// The report repeats what the script passed, so both are bounded like the
-// rest of it: a name at the length of an operation name, an error text at the
-// size a tool error has
-const NAME_MAX = 128;
-const ERROR_MAX = 8192;
 const NOT_JSON = 'the result is not a JSON value: return plain data';
 
 export type ScriptReport = {
@@ -163,7 +160,7 @@ const supervise = (
     return freed.promise;
   };
   const answer = async (id: number, name: string, args: string | undefined): Promise<void> => {
-    const record: (typeof calls)[number] = { name: name.slice(0, NAME_MAX), status: 'queued' };
+    const record: (typeof calls)[number] = { name, status: 'queued' };
     calls.push(record);
     while (inFlight >= limits.concurrentCalls && !ended.signal.aborted) {
       await slot();
@@ -220,6 +217,7 @@ const supervise = (
       // worker is not behaving, and the script ends
       if (
         calls.length >= limits.calls ||
+        message.name.length > limits.nameChars ||
         (message.args !== undefined && Buffer.byteLength(message.args) > limits.argsBytes)
       ) {
         fail('the script exceeded its call limits');
@@ -233,7 +231,8 @@ const supervise = (
       ...(message.logsTruncated ? { logsTruncated: true as const } : {}),
     };
     if (!message.ok) {
-      finish({ ok: false, error: message.error.slice(0, ERROR_MAX), ...extras });
+      // The worker has cut the text already; this cut holds if it did not
+      finish({ ok: false, error: message.error.slice(0, limits.errorChars), ...extras });
       return;
     }
     const size = Buffer.byteLength(message.result);

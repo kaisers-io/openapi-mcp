@@ -58,28 +58,43 @@ const hostLog = vm.newFunction('log', (line) => {
     logsTruncated = true;
   }
 });
-const refusalOf = (args: string | undefined): string | undefined => {
+const NAME_TOO_LONG = `operation name too long: at most ${String(limits.nameChars)} characters per api.call() name`;
+const refusalOf = (nameChars: number, args: string | undefined): string | undefined => {
   if (nextId >= limits.calls) {
     return `call limit reached: at most ${String(limits.calls)} api.call() per script`;
+  }
+  if (nameChars > limits.nameChars) {
+    return NAME_TOO_LONG;
   }
   if (args !== undefined && Buffer.byteLength(args) > limits.argsBytes) {
     return `arguments too large: at most ${String(limits.argsBytes)} bytes of JSON per api.call()`;
   }
   return undefined;
 };
-// `name` and the JSON text of the arguments come from the prelude below. A
-// call past the budget or with oversized arguments throws here, so a script
-// cannot flood the host with messages; the host counts again.
+// `name` (a string) and the JSON text of the arguments come from the prelude
+// below. A call past the budget, with an oversized name or with oversized
+// arguments throws here, so a script cannot flood the host with messages; the
+// host counts again. The name's length is read inside QuickJS, so a long name
+// is refused before it is copied out. The copy is counted again: QuickJS hands
+// out a lone surrogate as three U+FFFD characters, so a name can grow on its
+// way out, and the host counts the copy.
 const hostCall = vm.newFunction('call', (name, args) => {
   const text = vm.typeof(args) === 'string' ? vm.getString(args) : undefined;
-  const refusal = refusalOf(text);
+  const refusal = refusalOf(
+    vm.getProp(name, 'length').consume((length) => vm.getNumber(length)),
+    text,
+  );
   if (refusal !== undefined) {
     return { error: vm.newError(refusal) };
+  }
+  const copied = vm.getString(name);
+  if (copied.length > limits.nameChars) {
+    return { error: vm.newError(NAME_TOO_LONG) };
   }
   const id = nextId++;
   const deferred = vm.newPromise();
   pending.set(id, deferred);
-  post({ type: 'call', id, name: vm.getString(name), args: text });
+  post({ type: 'call', id, name: copied, args: text });
   return deferred.handle;
 });
 const host = vm.newObject();
@@ -91,16 +106,25 @@ for (const handle of [host, hostCall, hostLog]) {
 }
 
 // Runs before the script, in its own scope: the only globals it adds are
-// `api` and `console`, and the host functions are reachable only through them
+// `api` and `console`, and the host functions are reachable only through them.
+// It keeps the built-ins it uses before the script can replace them. A name
+// leaves QuickJS as a C string, which ends at a NUL, so a name with one is
+// refused here rather than sent cut short. `name` is a primitive string by
+// then, whose `length` a script cannot redefine.
 const prelude = `(() => {
   const host = globalThis.__host;
   delete globalThis.__host;
   const stringify = JSON.stringify;
   const parse = JSON.parse;
+  const apply = Reflect.apply;
+  const includes = String.prototype.includes;
+  const Failure = Error;
   const text = (value) => (typeof value === 'string' ? value : stringify(value) ?? String(value));
   globalThis.api = Object.freeze({
     call: async (name, args) => {
       if (typeof name !== 'string') throw new TypeError('api.call(name, args): name must be a string');
+      // A longer name gets the length refusal from the host function, unscanned
+      if (name.length <= ${String(limits.nameChars)} && apply(includes, name, ['\\u0000'])) throw new Failure('operation name invalid: an api.call() name cannot contain U+0000');
       return parse(await host.call(name, args === undefined ? undefined : stringify(args)));
     },
   });
@@ -116,8 +140,13 @@ const describe = (handle: Parameters<QuickJSContext['dump']>[0]): string => {
     : String(error);
 };
 
+// The error text is cut here, so only the cut copy crosses to the host: a
+// slice the host took of a long text would keep the whole text in its memory
 const finish = (outcome: { ok: true; result: string } | { ok: false; error: string }): void => {
-  post({ type: 'done', ...outcome, logs, logsTruncated });
+  const cut = outcome.ok
+    ? outcome
+    : { ok: false as const, error: outcome.error.slice(0, limits.errorChars) };
+  post({ type: 'done', ...cut, logs, logsTruncated });
 };
 
 port.on('message', (message: FromHost) => {

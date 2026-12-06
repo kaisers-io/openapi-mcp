@@ -124,6 +124,8 @@ call inside a program fails with the same text as a `call_operation` call, see a
 |---|---|---|
 | `is not read-only: execute_code calls read-only operations only` | the program called a write | the agent uses `call_operation` or the tool for writes; nothing was sent |
 | `call limit reached: at most 50 api.call() per script`, `the script exceeded its call limits` | too many calls in one program | split the work over several programs, or filter in the API (query parameters) |
+| `operation name too long: at most 128 characters per api.call() name` | the program passed a name over 128 characters, longer than any operation name; nothing was sent | the exact operation name from `search_operations` or the tool list |
+| `operation name invalid: an api.call() name cannot contain U+0000` | the program passed a name with a NUL character; nothing was sent | the exact operation name |
 | `arguments too large` | one call's arguments are over 100,000 bytes of JSON | smaller arguments |
 | `time limit reached` after many calls | the program's calls count against `--rate-limit` (120 a minute by default); a call the limit stops waits, and the waits used up the 30 s | fewer calls per program, or raise `--rate-limit` if the user agrees |
 | `time limit reached` | the program, its calls included, ran over 30 s | fewer or faster calls; `--request-timeout` bounds each call |

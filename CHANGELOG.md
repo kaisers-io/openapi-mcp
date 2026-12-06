@@ -35,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   documentation says: with `the token endpoint redirected, which is never followed`, or with the
   egress policy's message when the redirect points at an address it refuses. If you see either
   error, set `--upstream-oauth-token-url` to the URL that answers the token request itself.
+- **`execute_code` limits an `api.call()` operation name to 128 characters.** A longer name
+  fails with an error the program can catch:
+  `operation name too long: at most 128 characters per api.call() name`. The sandbox and the
+  server both check the name before the call is recorded or sent. A name with a NUL character
+  (U+0000) fails with `operation name invalid: an api.call() name cannot contain U+0000`.
+  Programs that call real operation names are not affected.
 
 ### Changed
 
