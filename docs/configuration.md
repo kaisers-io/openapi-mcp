@@ -530,7 +530,9 @@ openapi-mcp cache refresh --spec https://api.example.com/openapi.json --cache-ke
 
 ### `cache promote`
 
-`cache promote` accepts the pending candidate spec as the new baseline.
+`cache promote` accepts the pending candidate spec as the new baseline. A candidate fetched
+from another location (`candidate source` in `cache list`) also moves the accepted location
+there; see [spec-updates.md](spec-updates.md#how-a-changed-spec-is-handled).
 
 | Flag | Meaning | Default |
 |---|---|---|

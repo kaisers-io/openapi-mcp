@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { HTTP_METHODS, parseFilterPattern, runSpecPipeline } from '../src/index.ts';
-import type { SpecPipelineDeps, SpecPipelineResult } from '../src/index.ts';
+import { basename, dirname, sep } from 'node:path';
+import {
+  HTTP_METHODS,
+  cacheLayout,
+  listCacheEntries,
+  parseFilterPattern,
+  promoteCandidate,
+  runSpecPipeline,
+} from '../src/index.ts';
+import type { CacheLayout, SpecPipelineDeps, SpecPipelineResult } from '../src/index.ts';
 import { memoryCacheFs } from './helpers/cache-fs.ts';
 import type { MemoryCacheFs } from './helpers/cache-fs.ts';
 
@@ -32,14 +40,15 @@ const specOf = (description: string): string =>
 const SPEC = specOf('ok');
 const SPEC_CHANGED = specOf('changed');
 
-// Serves `body` at SPEC_URL, or redirects SPEC_URL to MOVED_URL and serves it there
-const serving = (body: string, moved: boolean): SpecFetcher =>
-  ((url: URL | string) =>
-    Promise.resolve(
-      moved && String(url) === SPEC_URL
-        ? new Response(null, { status: 302, headers: { location: MOVED_URL } })
-        : new Response(body),
-    )) as unknown as SpecFetcher;
+// Serves `body` at SPEC_URL, or redirects SPEC_URL to MOVED_URL and serves it
+// there. A `hold` promise parks the fetch until the test releases it.
+const serving = (body: string, moved: boolean, hold?: Promise<void>): SpecFetcher =>
+  (async (url: URL | string) => {
+    await hold;
+    return moved && String(url) === SPEC_URL
+      ? new Response(null, { status: 302, headers: { location: MOVED_URL } })
+      : new Response(body);
+  }) as unknown as SpecFetcher;
 
 const runAt = (
   fs: MemoryCacheFs,
@@ -47,6 +56,8 @@ const runAt = (
   body: string,
   moved: boolean,
   trustSpecUpdates = false,
+  hold?: Promise<void>,
+  fetcher: SpecFetcher = serving(body, moved, hold),
 ): Promise<SpecPipelineResult> =>
   runSpecPipeline(
     SPEC_URL,
@@ -65,7 +76,7 @@ const runAt = (
     {
       readFileText: () => Promise.reject(new Error('no files')),
       fileSizeBytes: () => Promise.reject(new Error('no files')),
-      fetcher: serving(body, moved),
+      fetcher,
       lookup: () => Promise.resolve(['93.184.216.34']),
       cacheFs: fs,
     },
@@ -73,8 +84,36 @@ const runAt = (
 
 const MOVED_WARNING =
   `the spec source now answers from ${MOVED_URL}; the server keeps the accepted document ` +
-  `location ${SPEC_URL}, which a relative or missing server URL resolves against, until ` +
-  '"openapi-mcp cache clear" or a run with --trust-spec-updates accepts the move';
+  `location ${SPEC_URL}, which a relative or missing server URL resolves against; to accept ` +
+  'the move, run "openapi-mcp cache refresh --spec <spec URL> --trust-spec-updates"';
+
+const CANDIDATE_MOVED_WARNING =
+  `the spec source now answers from ${MOVED_URL}; the candidate records it, and ` +
+  `"openapi-mcp cache promote" also moves the accepted document location ${SPEC_URL}, which ` +
+  'a relative or missing server URL resolves against, there';
+
+const layoutOf = (fs: MemoryCacheFs): CacheLayout => {
+  const metaPath = [...fs.files.keys()].find((key) => key.endsWith(`${sep}meta.json`))!;
+  return cacheLayout('/cache', basename(dirname(metaPath)));
+};
+
+const movedWarnings = (result: SpecPipelineResult): readonly string[] =>
+  result.warnings.filter((warning) => warning.startsWith('the spec source now answers from'));
+
+// The same origin, another path: conditional requests follow it with their
+// validators, and it answers 304 to them
+const NEXT_URL = 'https://specs.example.com/shop/v2/openapi.json';
+const revalidating = (moved: boolean): SpecFetcher =>
+  ((url: URL | string, init: { headers: Record<string, string> }) => {
+    if (moved && String(url) === SPEC_URL) {
+      return Promise.resolve(new Response(null, { status: 302, headers: { location: NEXT_URL } }));
+    }
+    return Promise.resolve(
+      init.headers['if-none-match'] === '"v1"'
+        ? new Response(null, { status: 304, headers: { etag: '"v1"' } })
+        : new Response(SPEC, { headers: { etag: '"v1"' } }),
+    );
+  }) as unknown as SpecFetcher;
 
 describe('a refresh keeps the accepted document location', () => {
   it('serves and keeps the accepted location when identical bytes come from another location', async () => {
@@ -109,6 +148,51 @@ describe('a refresh keeps the accepted document location', () => {
     const result = await runAt(fs, 20_000, SPEC_CHANGED, true);
     expect(result.cacheStatus).toBe('candidate');
     expect(result.displaySource).toBe(SPEC_URL);
+    expect(movedWarnings(result)).toStrictEqual([CANDIDATE_MOVED_WARNING]);
+    const [entry] = await listCacheEntries('/cache', fs);
+    expect(entry?.displaySource).toBe(SPEC_URL);
+    expect(entry?.candidateDisplaySource).toBe(MOVED_URL);
+  });
+
+  it('cache promote adopts the location the candidate was fetched from', async () => {
+    const fs = memoryCacheFs();
+    await runAt(fs, 10_000, SPEC, false);
+    const candidate = await runAt(fs, 20_000, SPEC_CHANGED, true);
+    const promoted = await promoteCandidate(layoutOf(fs), fs, 21_000, {
+      expectedHash: candidate.candidateContentHash,
+    });
+    expect(promoted.displaySource).toBe(MOVED_URL);
+    // The next refresh from the new location has nothing to report
+    const next = await runAt(fs, 30_000, SPEC_CHANGED, true);
+    expect(next.cacheStatus).toBe('revalidated');
+    expect(next.displaySource).toBe(MOVED_URL);
+    expect(movedWarnings(next)).toStrictEqual([]);
+  });
+
+  it('a candidate from the accepted location records no location of its own', async () => {
+    const fs = memoryCacheFs();
+    await runAt(fs, 10_000, SPEC, false);
+    await runAt(fs, 20_000, SPEC_CHANGED, false);
+    const [entry] = await listCacheEntries('/cache', fs);
+    expect(entry?.candidateDisplaySource).toBeUndefined();
+    const promoted = await promoteCandidate(layoutOf(fs), fs, 21_000, {});
+    expect(promoted.displaySource).toBe(SPEC_URL);
+  });
+
+  it('reports the move once when the cache write is retried against a newer entry', async () => {
+    const fs = memoryCacheFs();
+    await runAt(fs, 10_000, SPEC, false);
+    let release = (): void => {};
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // Parked after its lock-free read; another run records a candidate meanwhile
+    const parked = runAt(fs, 20_000, SPEC_CHANGED, true, false, hold);
+    await runAt(fs, 20_001, specOf('other'), false);
+    release();
+    const result = await parked;
+    expect(result.cacheStatus).toBe('candidate');
+    expect(movedWarnings(result)).toStrictEqual([CANDIDATE_MOVED_WARNING]);
   });
 
   it('with --trust-spec-updates accepts the new location and keeps it', async () => {
@@ -120,5 +204,23 @@ describe('a refresh keeps the accepted document location', () => {
     // A later run inside the TTL, without the flag, serves the accepted move
     const cached = await runAt(fs, 20_500, SPEC, true);
     expect(cached.displaySource).toBe(MOVED_URL);
+  });
+
+  it('a 304 from another location keeps the accepted location and warns', async () => {
+    const fs = memoryCacheFs();
+    await runAt(fs, 10_000, SPEC, false, false, undefined, revalidating(false));
+    const result = await runAt(fs, 20_000, SPEC, true, false, undefined, revalidating(true));
+    expect(result.displaySource).toBe(SPEC_URL);
+    expect(movedWarnings(result)).toHaveLength(1);
+    expect(movedWarnings(result)[0]).toContain(`now answers from ${NEXT_URL};`);
+  });
+
+  it('a trusted refresh answered 304 from another location accepts the move', async () => {
+    const fs = memoryCacheFs();
+    await runAt(fs, 10_000, SPEC, false, false, undefined, revalidating(false));
+    const trusted = await runAt(fs, 20_000, SPEC, true, true, undefined, revalidating(true));
+    expect(trusted.displaySource).toBe(NEXT_URL);
+    const cached = await runAt(fs, 20_500, SPEC, true, false, undefined, revalidating(true));
+    expect(cached.displaySource).toBe(NEXT_URL);
   });
 });

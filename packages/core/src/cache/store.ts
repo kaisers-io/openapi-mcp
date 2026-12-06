@@ -72,6 +72,9 @@ const serializeMeta = (meta: CacheMeta): string => {
     );
   }
   assertRedactedDisplaySource(result.data.displaySource);
+  if (result.data.candidate?.displaySource !== undefined) {
+    assertRedactedDisplaySource(result.data.candidate.displaySource);
+  }
   const json = `${JSON.stringify(result.data, undefined, 2)}\n`;
   if (Buffer.byteLength(json, 'utf8') > CACHE_META_MAX_BYTES) {
     // The reader refuses anything over this cap, so the writer must too
@@ -875,6 +878,8 @@ const writeCandidateImpl = async (
   input: {
     document: Record<string, unknown>;
     sourceContentHash: string;
+    // Where the candidate was fetched from; omitted means the accepted location
+    displaySource?: string | undefined;
     title: string;
     specVersion: string;
     fetchedAt: number;
@@ -909,6 +914,9 @@ const writeCandidateImpl = async (
     // Meta.json alone is not enough: verify the accepted OBJECT it names is
     // still intact before recording a candidate beside it
     await assertAcceptedObjectIntact(layout, fs, existing.meta);
+    // Recorded only when it moves: the accepted location is the default
+    const location =
+      input.displaySource === existing.meta.displaySource ? undefined : input.displaySource;
     const expected = expectedRevisionOf(input.expected);
     if (expected !== undefined && !sameRevision(expected.meta, existing.meta)) {
       // A concurrent run already recorded this very candidate against the
@@ -916,7 +924,8 @@ const writeCandidateImpl = async (
       // bookkeeping is kept rather than rewound
       if (
         expected.meta?.acceptedContentHash === existing.meta.acceptedContentHash &&
-        existing.meta.candidate?.contentHash === candidateContentHash
+        existing.meta.candidate?.contentHash === candidateContentHash &&
+        existing.meta.candidate.displaySource === location
       ) {
         return { candidateContentHash };
       }
@@ -954,6 +963,7 @@ const writeCandidateImpl = async (
         sourceContentHash: input.sourceContentHash,
         title: input.title,
         specVersion: input.specVersion,
+        ...(location === undefined ? {} : { displaySource: location }),
       },
     };
     // Both objects stay referenced, so the accepted bytes survive untouched and
@@ -1297,6 +1307,8 @@ export type CacheEntrySummary = {
   fetchedAt: number;
   acceptedContentHash: string;
   candidateContentHash?: string | undefined;
+  // Only when the candidate moves the location
+  candidateDisplaySource?: string | undefined;
 };
 
 // Namespaces are 16-char sha256 prefixes; anything else in the root is not ours
@@ -1330,7 +1342,7 @@ const promoteCandidateImpl = async (
   fs: CacheFs,
   nowMs: number,
   opts: { expectedHash?: string | undefined },
-): Promise<{ promotedHash: string }> =>
+): Promise<{ promotedHash: string; displaySource: string }> =>
   withNamespaceLock(layout, fs, nowMs, async () => {
     const metaRead = await readMetaFile(layout, fs);
     if (metaRead.kind === 'miss') {
@@ -1401,7 +1413,8 @@ const promoteCandidateImpl = async (
       [{ hash: promotedHash, text: candidateText }],
       {
         schemaVersion: CACHE_META_SCHEMA_VERSION,
-        displaySource: meta.displaySource,
+        // A candidate fetched from another location moves the baseline there
+        displaySource: candidate.displaySource ?? meta.displaySource,
         ...(meta.cacheKey === undefined ? {} : { cacheKey: meta.cacheKey }),
         ...(meta.etag === undefined ? {} : { etag: meta.etag }),
         ...(meta.lastModified === undefined ? {} : { lastModified: meta.lastModified }),
@@ -1417,7 +1430,7 @@ const promoteCandidateImpl = async (
       nowMs,
       new Set([promotedHash]),
     );
-    return { promotedHash };
+    return { promotedHash, displaySource: candidate.displaySource ?? meta.displaySource };
   });
 
 // Clear runs UNDER the namespace lock.
@@ -1513,6 +1526,14 @@ const summarize = async (
     // The summary keeps a flat hash: the nesting exists to enforce the
     // all-or-none invariant on disk, not to shape the listing output
     ...(meta.candidate === undefined ? {} : { candidateContentHash: meta.candidate.contentHash }),
+    ...(meta.candidate?.displaySource === undefined
+      ? {}
+      : {
+          candidateDisplaySource: sanitizeSpecText(
+            meta.candidate.displaySource,
+            CACHE_DISPLAY_SOURCE_MAX,
+          ),
+        }),
   };
 };
 

@@ -18,12 +18,15 @@ import { wrapAction } from '../output.ts';
 import { resolveSpecHeaders, SPEC_BASIC_AUTH_HELP } from '../spec-headers.ts';
 import {
   CACHE_DISPLAY_MAX,
+  candidateFields,
+  candidateSourceLines,
   clearAllNamespaces,
   collect,
   entryDisplayLines,
   globalOptsOf,
   layoutForId,
   layoutForSpec,
+  promoteOutput,
   rootOf,
 } from './cache-target.ts';
 import type { CommandRegistrar } from './registry.ts';
@@ -187,9 +190,7 @@ const registerRefresh: CommandRegistrar = (program, ctx, state) => {
           displaySource: result.displaySource,
           acceptedContentHash: meta?.acceptedContentHash ?? '',
           // The nested member on disk, flattened for the output envelope
-          ...(meta?.candidate === undefined
-            ? {}
-            : { candidateContentHash: meta.candidate.contentHash }),
+          ...candidateFields(meta?.candidate),
         };
         const humanLines = [
           `refreshed ${sanitizeSpecText(data.displaySource, CACHE_DISPLAY_MAX)} (${data.cacheStatus})`,
@@ -198,6 +199,7 @@ const registerRefresh: CommandRegistrar = (program, ctx, state) => {
           meta?.candidate === undefined
             ? `  candidate: none${data.cacheStatus === 'revalidated' ? ' — the spec is unchanged' : ''}`
             : `  candidate: ${meta.candidate.contentHash} (run "openapi-mcp cache promote" to accept)`,
+          ...candidateSourceLines('  ', meta?.candidate?.displaySource),
         ];
         return {
           data,
@@ -230,13 +232,7 @@ const registerPromote: CommandRegistrar = (program, ctx, state) => {
           ctx.now(),
           expectedHash === undefined ? {} : { expectedHash },
         );
-        return {
-          data: { id: layout.namespace, acceptedContentHash: promoted.promotedHash },
-          humanLines: [
-            `promoted candidate ${promoted.promotedHash} to the accepted baseline`,
-            `  entry: ${layout.namespace}`,
-          ],
-        };
+        return promoteOutput(layout.namespace, promoted);
       });
     });
 };

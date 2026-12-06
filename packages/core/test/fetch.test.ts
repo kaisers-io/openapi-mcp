@@ -494,6 +494,8 @@ const withRawHeader = (response: Response, name: string, rawValue: string): Resp
   return response;
 };
 
+const SPEC = 'https://api.example.com/openapi.json';
+
 describe('fetchSpecConditional', () => {
   it('reports not-modified for a 304', async () => {
     // Probed: fetch surfaces a 304 with ok === false and body === null, so the
@@ -506,7 +508,7 @@ describe('fetchSpecConditional', () => {
     );
     // The validators the 304 returned come back with it, so the entry can
     // refresh what it replays next time
-    expect(result).toEqual({ kind: 'not-modified', etag: '"v1"' });
+    expect(result).toEqual({ kind: 'not-modified', displaySource: SPEC, etag: '"v1"' });
     expect(calls[0]?.headers.get('if-none-match')).toBe('"v1"');
     expect(calls[0]?.headers.get('if-modified-since')).toBeNull();
   });
@@ -523,6 +525,7 @@ describe('fetchSpecConditional', () => {
     );
     expect(result).toEqual({
       kind: 'not-modified',
+      displaySource: SPEC,
       etag: '"v2"',
       lastModified: 'Thu, 22 Oct 2026 07:28:00 GMT',
     });
@@ -535,7 +538,7 @@ describe('fetchSpecConditional', () => {
       { headers: [], etag: '"v1"' },
       { fetcher, lookup: rejectingLookup },
     );
-    expect(result).toEqual({ kind: 'not-modified' });
+    expect(result).toEqual({ kind: 'not-modified', displaySource: SPEC });
   });
 
   it('sends If-Modified-Since only when a lastModified is cached', async () => {
@@ -582,7 +585,7 @@ describe('fetchSpecConditional', () => {
         { headers: [] },
         { fetcher, lookup: rejectingLookup },
       ),
-    ).resolves.toEqual({ kind: 'not-modified' });
+    ).resolves.toEqual({ kind: 'not-modified', displaySource: SPEC });
   });
 
   it('checks 304 before the redirect branch, so a 304 is never followed', async () => {
@@ -594,7 +597,7 @@ describe('fetchSpecConditional', () => {
       { headers: [], etag: '"v1"' },
       { fetcher, lookup: rejectingLookup },
     );
-    expect(result).toEqual({ kind: 'not-modified' });
+    expect(result).toEqual({ kind: 'not-modified', displaySource: SPEC });
     expect(calls).toHaveLength(1);
   });
 

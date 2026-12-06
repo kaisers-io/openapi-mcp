@@ -99,10 +99,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `!!binary`, `!!timestamp` and `!!merge` are refused as `Unresolved tag`, because OpenAPI limits
   YAML tags to the JSON schema ruleset. JSON specs are not affected.
 - **A refreshed spec keeps the location it was accepted from.** A spec without an absolute server
-  URL takes its API base from that location. When a spec URL serves the same spec from another
-  location, the server now keeps the accepted one and warns `the spec source now answers from`,
-  until `openapi-mcp cache clear` or a run with `--trust-spec-updates` accepts the move.
-  `--trust-spec-updates` now also keeps a moved location for the runs after it.
+  URL takes its API base from that location. When a spec URL answers from another location, the
+  server now keeps the accepted one and warns `the spec source now answers from`. A changed spec
+  from there waits as a candidate that records its location: `cache list` and `cache refresh`
+  show it as `candidate source`, and `cache promote` accepts it with the spec. The same spec
+  from another location moves with `openapi-mcp cache refresh --trust-spec-updates`, and later
+  runs keep it. **Downgrading:** an older version reports an entry whose candidate records a
+  location as unusable; run `openapi-mcp cache clear` for that entry first.
 
 ## [0.12.2] - 2026-11-21
 
