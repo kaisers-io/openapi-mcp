@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   API_NAME_PATTERN,
+  foldCase,
   pathReadings,
   RESERVED_API_NAMES,
   usageError,
@@ -215,12 +216,12 @@ export const combinedContentHash = (apis: readonly { name: string; hash: string 
     .update(apis.map((api) => `${api.name}:${api.hash}`).join('\n'))
     .digest('hex');
 
-// Every way an upstream may read a base path (decoded or not), lower-cased,
-// without a trailing slash
+// Every way an upstream may read a base path (decoded or not), folded
+// regardless of case (foldCase), without a trailing slash
 const readingsOf = (url: URL): string[] => [
   ...new Set(
     [url.pathname, ...pathReadings(url.pathname)].map(
-      (path) => `${path.replace(/\/+$/u, '').toLowerCase()}/`,
+      (path) => `${foldCase(path.replace(/\/+$/u, ''))}/`,
     ),
   ),
 ];

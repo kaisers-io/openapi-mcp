@@ -458,6 +458,28 @@ describe('hopAuthorizer — case folds beyond lower case', () => {
     hopAuthorizer(table, new URL(basePath, origin), routeKey('GET', '/items/{id}'), allowOffsite);
   const at = (path: string): URL => new URL(path, origin);
 
+  it('folds a segment of literal text and parameter text as its parts fold', () => {
+    // A final sigma lower-cases to ς only at the end of a word: the literal
+    // `ΟΔΟΣ` alone, but not within `ΟΔΟΣa`
+    const greek = createRouteTable([
+      route('GET', '/items/{id}'),
+      route('GET', '/items/%CE%BF%CE%B4%CE%BF%CF%83{n}', false),
+    ]);
+    const authorize = hopAuthorizer(
+      greek,
+      new URL('/api', origin),
+      routeKey('GET', '/items/{id}'),
+      false,
+    );
+    expect(authorize(at('/api/items/%CE%9F%CE%94%CE%9F%CE%A3a'), 'GET', 1)).toBe(
+      'redirect-refused',
+    );
+    expect(authorize(at('/api/items/%CE%BF%CE%B4%CE%BF%CF%82a'), 'GET', 1)).toBe(
+      'redirect-refused',
+    );
+    expect(authorize(at('/api/items/7'), 'GET', 1)).toBeUndefined();
+  });
+
   it('refuses an operation path in a spelling that folds to an excluded one', () => {
     const strict = authorizer('/api', false);
     // The long s (ſ) and the Kelvin sign

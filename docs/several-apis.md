@@ -114,7 +114,7 @@ sends the redirected request without the API's credentials.
 The server refuses to start in these cases:
 
 - Two base URLs overlap, meaning one lies within the other, also when they differ only in
-  letter case.
+  letter case, including a letter that only folds to another through upper case (`ſ` and `s`).
 - Two APIs load the same spec with the same cache key. Give one of them its own
   `--cache-key`.
 

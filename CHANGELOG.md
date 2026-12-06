@@ -78,7 +78,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   URL` unless `serve` runs with `--allow-offsite-redirects`. With one API, such a redirect keeps
   the credentials on the same origin, as before. Other spellings of the base path, and matching
   regardless of case, now only add refusals. Matching regardless of case also folds through
-  upper case (`ſ` as `s`, `ı` as `i`), so such spellings of an excluded operation are refused.
+  upper case (`ſ` as `s`, `ı` as `i`), so such spellings of an excluded operation are refused,
+  and so are two APIs at startup whose base URLs differ only in such a spelling.
 
 ### Changed
 
