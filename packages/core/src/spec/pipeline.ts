@@ -825,6 +825,19 @@ const commitRefresh = async (
 ): Promise<SpecPipelineResult> => {
   const unchanged = cached?.meta.sourceContentHash === refreshed.loaded.contentHash;
   const gate = cached !== undefined && !unchanged && !opts.trustSpecUpdates;
+  // The document location is part of the accepted baseline: a relative or
+  // missing server URL resolves against it, so a redirect to another location
+  // must not move the API base without approval, even for identical bytes
+  const fetchedLocation = refreshed.loaded.displaySource;
+  const location =
+    cached !== undefined && sourceKind === 'url' && !opts.trustSpecUpdates
+      ? cached.meta.displaySource
+      : fetchedLocation;
+  if (location !== fetchedLocation) {
+    warnings.push(
+      `the spec source now answers from ${fetchedLocation}; the server keeps the accepted document location ${location}, which a relative or missing server URL resolves against, until "openapi-mcp cache clear" or a run with --trust-spec-updates accepts the move`,
+    );
+  }
   if (gate && cached !== undefined && layout !== undefined) {
     const written = await writeCandidate(layout, deps.cacheFs, {
       document: processed.document,
@@ -873,7 +886,7 @@ const commitRefresh = async (
   try {
     result = finish(processed, opts, warnings, {
       contentHash: refreshed.loaded.contentHash,
-      displaySource: refreshed.loaded.displaySource,
+      displaySource: location,
       cacheStatus: acceptedCacheStatus(layout, cached, unchanged),
     });
   } catch (error) {
@@ -906,7 +919,9 @@ const commitRefresh = async (
     cached !== undefined &&
     unchanged &&
     cached.meta.candidate === undefined &&
-    cached.meta.schemaVersion === CACHE_META_SCHEMA_VERSION;
+    cached.meta.schemaVersion === CACHE_META_SCHEMA_VERSION &&
+    // An accepted move (--trust-spec-updates) is persisted by the full write
+    cached.meta.displaySource === location;
   if (layout !== undefined && bookkeepingOnly && sourceKind === 'url') {
     // Best effort for the same reason as the 304 path
     // (kaisers-io/openapi-mcp-archive#65). `result` was built above, so the
@@ -934,7 +949,7 @@ const commitRefresh = async (
     await writeAccepted(layout, deps.cacheFs, {
       document: processed.document,
       sourceContentHash: refreshed.loaded.contentHash,
-      displaySource: refreshed.loaded.displaySource,
+      displaySource: location,
       title: processed.spec.title,
       specVersion: processed.spec.specVersion,
       // The discriminator is derived inside writeAccepted from the document

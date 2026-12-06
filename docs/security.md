@@ -118,7 +118,11 @@ checks:
   encodings of an IP address), and connects to an address it checked. A second lookup at
   connect time therefore cannot return a different, forbidden address.
 - A base URL or path that changes in an updated spec waits for approval like any other change
-  (see above). The server reports it and never applies it on its own.
+  (see above). The server reports it and never applies it on its own. The location the spec was
+  accepted from is part of the baseline too, because a relative or missing server URL resolves
+  against it: when the same spec later comes from another location, the server keeps the
+  accepted one and warns until `openapi-mcp cache clear` or `--trust-spec-updates` accepts the
+  move.
 - With a spec fetched from a URL, the server starts with `--header-env`, `--header-file` or
   `--basic-auth-env` only when `--base-url` is set. The spec then cannot choose where the credential goes.
 - The server refuses to send an operator credential (`--header-env`, `--header-file`,

@@ -57,6 +57,20 @@ openapi-mcp: warning: the spec source changed; the refreshed spec is stored as a
 This holds for a URL and for a local file you edit. If the source later returns to the accepted
 content, the server clears the candidate.
 
+The location the spec was accepted from belongs to the baseline as well. A spec without an
+absolute server URL takes its API base from that location (a relative `servers[0].url` resolves
+against it, and no `servers` means its root). When a spec URL later serves the same spec from
+another location, for example after a redirect, the server keeps the accepted location and
+warns:
+
+```text
+openapi-mcp: warning: the spec source now answers from https://mirror.example.net/shop/openapi.json; the server keeps the accepted document location https://specs.example.com/shop/openapi.json, which a relative or missing server URL resolves against, until "openapi-mcp cache clear" or a run with --trust-spec-updates accepts the move
+```
+
+To accept the new location, run `openapi-mcp cache clear --spec <url>` and start again, or start
+once with `--trust-spec-updates`. `cache promote` keeps the accepted location. `--base-url` makes
+the API base independent of the spec's location.
+
 ### Removed operations are withheld at once
 
 The one change the server applies without waiting is a removal. While a candidate waits, every
