@@ -860,7 +860,7 @@ const commitRefresh = async (
   // The cache key is a charset-restricted label, never a secret.
   // A plain refresh first: with a waiting candidate, the trusted one would
   // accept unreviewed changes too
-  const refreshCommand = `openapi-mcp cache refresh --spec <spec URL>${opts.cacheKey === undefined ? '' : ` --cache-key ${opts.cacheKey}`}`;
+  const refreshCommand = `openapi-mcp cache refresh --spec <spec URL>${opts.cacheKey === undefined ? '' : ' --cache-key <key>'}`;
   const acceptMove = `once "${refreshCommand}" shows "candidate: none", run "${refreshCommand} --trust-spec-updates"`;
   const withMove = (result: SpecPipelineResult): SpecPipelineResult =>
     moved
@@ -900,7 +900,7 @@ const commitRefresh = async (
       );
     } else if (moved) {
       warnings.push(
-        `${movedPrefix}the candidate records it, and "openapi-mcp cache promote --source ${fetchedLocation}" also moves the accepted document location ${location}, which a relative or missing server URL resolves against, there`,
+        `${movedPrefix}the candidate records it, and promoting the candidate with "openapi-mcp cache promote --spec <spec URL> --source <location>" and that location also moves the accepted document location ${location}, which a relative or missing server URL resolves against`,
       );
     }
     const overBudget = candidateBudgetWarning(processed.spec, opts);

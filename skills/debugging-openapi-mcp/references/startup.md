@@ -166,9 +166,10 @@ Cache commands are the user's decision. They fail with `cache clear needs an exp
 `no cache entry` (exit 4), `no candidate is waiting for promotion` or `--hash does not match
 the waiting candidate` (exit 5), `the waiting candidate moves the document location` or
 `--source does not match the location of the waiting candidate` (exit 5, reason
-`candidate_source_unconfirmed`: show the user the location in `error.source`; after they
-confirm it, run the command the message names, with `--source <location>`), and `is not known to be stale` (`cache unlock` needs
-`--force`, after the user confirms that no other process runs).
+`candidate_source_unconfirmed`: show the user the location on the `source:` line, which
+`--json` also puts in `error.source`; after they confirm it, run the command on the `run:` line
+with the entry's `--spec` and that location filled in), and `is not known to be stale`
+(`cache unlock` needs `--force`, after the user confirms that no other process runs).
 
 ## Startup warnings
 

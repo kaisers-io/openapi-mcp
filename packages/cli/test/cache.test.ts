@@ -860,8 +860,8 @@ describe('cache promote', () => {
         reason: 'candidate_source_unconfirmed',
         message:
           'the waiting candidate moves the document location, which a relative or missing ' +
-          `server URL resolves against, to ${moved}; confirm it with --source ${moved}: ` +
-          `openapi-mcp cache promote --spec ${SPEC_URL} --source ${moved}`,
+          `server URL resolves against; confirm its location with --source\n  source: ${moved}` +
+          '\n  run:    openapi-mcp cache promote --spec <spec> --source <location>',
         source: moved,
       },
     });

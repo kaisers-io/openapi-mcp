@@ -90,9 +90,9 @@ const MOVED_WARNING =
 
 const CANDIDATE_MOVED_WARNING =
   `the spec source now answers from ${MOVED_URL}; the candidate records it, and ` +
-  `"openapi-mcp cache promote --source ${MOVED_URL}" also moves the accepted document location ` +
-  `${SPEC_URL}, which ` +
-  'a relative or missing server URL resolves against, there';
+  'promoting the candidate with "openapi-mcp cache promote --spec <spec URL> --source <location>" ' +
+  `and that location also moves the accepted document location ${SPEC_URL}, which ` +
+  'a relative or missing server URL resolves against';
 
 const layoutOf = (fs: MemoryCacheFs): CacheLayout => {
   const metaPath = [...fs.files.keys()].find((key) => key.endsWith(`${sep}meta.json`))!;
@@ -275,7 +275,7 @@ describe('a refresh keeps the accepted document location', () => {
   describe('cache promote --source', () => {
     const SOURCE_REQUIRED =
       'the waiting candidate moves the document location, which a relative or missing server ' +
-      `URL resolves against, to ${MOVED_URL}; confirm it with --source ${MOVED_URL}`;
+      `URL resolves against; confirm its location with --source\n  source: ${MOVED_URL}`;
 
     const movedCandidate = async (): Promise<MemoryCacheFs> => {
       const fs = memoryCacheFs();
@@ -304,9 +304,7 @@ describe('a refresh keeps the accepted document location', () => {
       ).rejects.toMatchObject({
         reason: 'candidate_source_unconfirmed',
         source: MOVED_URL,
-        message:
-          `--source does not match the location of the waiting candidate, ${MOVED_URL}; ` +
-          `confirm it with --source ${MOVED_URL}`,
+        message: `--source does not match the location of the waiting candidate\n  source: ${MOVED_URL}`,
       });
     });
 
@@ -344,5 +342,26 @@ describe('a refresh keeps the accepted document location', () => {
         }),
       ).rejects.toMatchObject({ reason: 'candidate_source_unconfirmed', source: MOVED_URL });
     });
+  });
+
+  // A trusted move of the accepted location, then another run records the same
+  // candidate bytes: a run that decided against the old location re-reads
+  it('a candidate write decided against a moved accepted location re-reads it', async () => {
+    const fs = memoryCacheFs();
+    await runAt(fs, 10_000, SPEC, false);
+    let release = (): void => {};
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const parked = runAt(fs, 20_000, SPEC_CHANGED, false, false, hold);
+    const trusted = await runAt(fs, 20_001, SPEC, true, true);
+    expect(trusted.displaySource).toBe(MOVED_URL);
+    const recorded = await runAt(fs, 30_000, SPEC_CHANGED, true);
+    expect(recorded.cacheStatus).toBe('candidate');
+    release();
+    const result = await parked;
+    expect(result.cacheStatus).toBe('candidate');
+    expect(result.candidateContentHash).toBe(recorded.candidateContentHash);
+    expect(result.displaySource).toBe(MOVED_URL);
   });
 });

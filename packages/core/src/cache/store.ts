@@ -933,6 +933,7 @@ const writeCandidateImpl = async (
       // bookkeeping is kept rather than rewound
       if (
         expected.meta?.acceptedContentHash === existing.meta.acceptedContentHash &&
+        expected.meta.displaySource === existing.meta.displaySource &&
         sameCandidate
       ) {
         return recorded;
@@ -1412,7 +1413,8 @@ const promoteCandidateImpl = async (
     ) {
       throw new OpenapiMcpError(
         'conflict',
-        `${opts.expectedSource === undefined ? 'the waiting candidate moves the document location, which a relative or missing server URL resolves against, to' : '--source does not match the location of the waiting candidate,'} ${promotedSource}; confirm it with --source ${promotedSource}`,
+        // The location on a line of its own: it is a value, never part of a command
+        `${opts.expectedSource === undefined ? 'the waiting candidate moves the document location, which a relative or missing server URL resolves against; confirm its location with --source' : '--source does not match the location of the waiting candidate'}\n  source: ${promotedSource}`,
         EXIT.CONFLICT,
         'candidate_source_unconfirmed',
         undefined,

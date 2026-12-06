@@ -158,8 +158,9 @@ export const clearAllNamespaces = async (
   return cleared;
 };
 
-// A promotion refused for an unconfirmed candidate location names the exact
-// command that confirms it
+// A promotion refused for an unconfirmed candidate location names the
+// command that confirms it: a fixed template, because the spec argument and
+// the remote location are values, not shell-safe text
 export const withPromoteCommand = async <T>(
   cmdOpts: { spec: string; cacheKey?: string | undefined; hash?: string | undefined },
   promote: () => Promise<T>,
@@ -171,16 +172,14 @@ export const withPromoteCommand = async <T>(
       throw error;
     }
     const command = [
-      'openapi-mcp cache promote --spec',
-      cmdOpts.spec,
-      ...(cmdOpts.cacheKey === undefined ? [] : ['--cache-key', cmdOpts.cacheKey]),
-      ...(cmdOpts.hash === undefined ? [] : ['--hash', cmdOpts.hash]),
-      '--source',
-      error.source,
+      'openapi-mcp cache promote --spec <spec>',
+      ...(cmdOpts.cacheKey === undefined ? [] : ['--cache-key <key>']),
+      ...(cmdOpts.hash === undefined ? [] : ['--hash <hash>']),
+      '--source <location>',
     ].join(' ');
     throw new OpenapiMcpError(
       error.code,
-      `${error.message}: ${command}`,
+      `${error.message}\n  run:    ${command}`,
       error.exitCode,
       error.reason,
       undefined,

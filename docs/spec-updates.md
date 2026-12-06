@@ -72,9 +72,10 @@ location, for example after a redirect, the server keeps the accepted location a
   openapi-mcp cache promote --spec <spec URL> --source <candidate source>
   ```
 
-  Without `--source`, or with another location, `cache promote` refuses with exit code 5 and
-  names the command to run; `--json` puts the location in `error.source`. The same candidate
-  bytes keep the location they were first recorded with.
+  Without `--source`, or with another location, `cache promote` refuses with exit code 5. The
+  message shows the location on a `source:` line and the command as a template on a `run:`
+  line; `--json` also puts the location in `error.source`. The same candidate bytes keep the
+  location they were first recorded with.
 - The same spec from another location changes nothing until you accept the move. Run a plain
   `cache refresh` first and accept the move only when it shows `candidate: none`, because
   `--trust-spec-updates` would also accept a changed spec without review:
