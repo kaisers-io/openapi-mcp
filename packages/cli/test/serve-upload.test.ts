@@ -5,7 +5,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { assert, afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { defaultUploadDir } from '../src/upload-options.ts';
 import { CLI_ENTRY, stopChild } from './cli-subprocess.ts';
 import { SUBPROCESS_TEST_TIMEOUT_MS, SUBPROCESS_WAIT_MS } from './subprocess-budget.ts';
@@ -258,7 +258,8 @@ describe('serve — uploads by file name (issue #29)', () => {
       }).formData();
       expect(JSON.parse(form.get('metadata') as string)).toStrictEqual(metadata);
       expect(form.get('note')).toBe('first');
-      const photo = form.get('photo') as File;
+      const photo = form.get('photo');
+      assert.instanceOf(photo, File);
       expect(Buffer.from(await photo.arrayBuffer())).toStrictEqual(PNG);
     },
     SUBPROCESS_TEST_TIMEOUT_MS,
