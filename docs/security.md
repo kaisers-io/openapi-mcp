@@ -788,16 +788,18 @@ Snyk Agent Scan also reports both skills as `modifying_system_services` (Attempt
 services), at a low score. This observation is accurate too: the configuring skill writes the
 server entry and its start script into the host's config, and the debugging skill changes that
 entry and runs `cache clear`, `cache promote` and `cache unlock --force`. Both skills show the
-change and ask the user before making it; the cache commands are the user's decision. Writing the host config is what the configuring skill is for, so the
-workflow waives this risk by name as well.
+change and ask the user before making it; the cache commands are the user's decision. Writing the
+host config is what the configuring skill is for, so the workflow waives this risk by name as well.
 
 Both waivers are in `pnpm skills:audit`
-(`--ignore-risks third_party_content_exposure,modifying_system_services`). Every other risk, and
-any scanner failure, fails the job. The scanner cannot limit a waiver to one finding: it hides
-every finding of a waived risk, in either skill. Two kinds of change therefore need a review by
-hand against the rules above, since the scan will not report them: which outside content a skill
-reads or what it does with it, and which config, files or commands a skill changes or runs
-without the user agreeing first.
+(`--ignore-risks third_party_content_exposure,modifying_system_services`). When the scan runs,
+every other risk and any scanner failure fail the job. It does not run on pull requests from forks
+or from Dependabot, and without `SNYK_TOKEN` it passes with a warning instead of scanning: a green
+`snyk` check alone does not show that the skills were scanned. The scanner cannot limit a waiver to
+one finding: it hides every finding of a waived risk, in either skill. Two kinds of change therefore
+need a review by hand against the rules above, since the scan will not report them: which outside
+content a skill reads or what it does with it, and which config, files or commands a skill changes
+or runs without the user agreeing first.
 
 ## Dependency audit (maintainers)
 

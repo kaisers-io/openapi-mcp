@@ -3,8 +3,9 @@ packages:
 saveExact: true
 engineStrict: true
 # A dependency that needs a build script fails the install instead of being built or skipped
-# silently. Allow one only through allowBuilds, with a comment that gives the reason. CI installs
-# without --ignore-scripts so this failure shows on the pull request that causes it.
+# silently. Allow one only through allowBuilds or permissions.<package>.build (pnpm approve writes
+# it there), with a comment that gives the reason. CI installs without --ignore-scripts so this
+# failure shows on the pull request that causes it.
 # packages/core/test/trust-policy-config.test.ts fails if this is weakened.
 # https://pnpm.io/settings/build#strictdepbuilds
 strictDepBuilds: true
