@@ -6,7 +6,12 @@ import {
   PROJECTION_TOO_LARGE,
 } from '../../toolgen/projection.ts';
 import type { Redactor } from '../../redact.ts';
-import { DISPLAY_TEXT_MAX, sanitizeSpecText, TRUNCATION_MARKER } from '../../spec/sanitize.ts';
+import {
+  DISPLAY_TEXT_MAX,
+  sanitizeSpecText,
+  TRUNCATION_MARKER,
+  truncateText,
+} from '../../spec/sanitize.ts';
 import {
   decorateTextOutcome,
   forwardableHeaders,
@@ -331,6 +336,27 @@ const escapedSecretInBody = (redactor: Redactor, text: string): boolean => {
   }
 };
 
+// Both secret checks of a text: its literal needles, then their decoded
+// spellings
+const textHasSecret = (redactor: Redactor, text: string): boolean =>
+  scanSafely(redactor, text) || escapedSecretInBody(redactor, text);
+
+// The upstream media type as an error quotes it, or undefined to leave it
+// out. The Content-Type header is upstream text: it is cleaned once, and
+// scanned in the case the upstream sent, since lowercasing can hide a
+// mixed-case secret, whole as shown, since cleaning can join a secret or an
+// escape of it, and as returned.
+const quotedMediaType = (
+  redactor: Redactor,
+  contentType: string | undefined,
+  essence: string,
+): string | undefined => {
+  const sent = sanitizeSpecText(contentType?.split(';')[0] ?? '', Number.MAX_SAFE_INTEGER);
+  const shown = sanitizeSpecText(essence, Number.MAX_SAFE_INTEGER);
+  const quoted = truncateText(shown, 128);
+  return [sent, shown, quoted].some((text) => textHasSecret(redactor, text)) ? undefined : quoted;
+};
+
 // Every secret check of a parsed value: its literal needles, then their
 // decoded spellings
 const parsedHasSecret = (redactor: Redactor, value: unknown): boolean =>
@@ -392,18 +418,21 @@ const mapHttpError = (
     return textOutcome(`upstream request failed with status ${status}`, true);
   }
   // An HTML page shows its title and visible text, not its markup (issue
-  // #63). Decoding entities can rebuild a redacted secret: the whole text is
-  // scanned before the cut, so a secret across the excerpt boundary cannot
-  // leave a fragment that the scan of the excerpt below would miss.
+  // #63). Reading it decodes entities once more, and cleaning deletes
+  // invisible and control characters, so either can turn the body into the
+  // secret or one escape away from it. The text is cleaned once and scanned
+  // literally and decoded: whole before the cut, so a secret across the
+  // excerpt boundary cannot leave a fragment, and as returned.
   const readable = readableErrorText(essence, redacted);
-  if (readable !== '' && scanSafely(redactor, readable)) {
+  const shown = sanitizeSpecText(readable === '' ? redacted : readable, Number.MAX_SAFE_INTEGER);
+  if ((readable !== '' && textHasSecret(redactor, readable)) || textHasSecret(redactor, shown)) {
     return textOutcome(`upstream request failed with status ${status}`, true);
   }
-  const excerpt = sanitizeSpecText(readable === '' ? redacted : readable, excerptMax);
-  if (scanSafely(redactor, excerpt)) {
-    return textOutcome(`upstream request failed with status ${status}`, true);
-  }
-  return textOutcome(`upstream request failed with status ${status}: ${excerpt}`, true);
+  const message = `upstream request failed with status ${status}: ${truncateText(shown, excerptMax)}`;
+  return textOutcome(
+    textHasSecret(redactor, message) ? `upstream request failed with status ${status}` : message,
+    true,
+  );
 };
 
 const mapNoSchemaSuccess = (
@@ -424,13 +453,9 @@ const mapNoSchemaSuccess = (
     !isTextEssence(essence) &&
     sequence === undefined
   ) {
-    // `essence` is upstream-controlled (the raw Content-Type header) — a
-    // hostile upstream can echo a registered secret through it, so it must
-    // be redacted, not merely sanitize-truncated, before it reaches this
-    // error text.
-    const safeEssence = sanitizeSpecText(redactor.redactString(essence), 128);
+    const quoted = quotedMediaType(redactor, contentType, essence);
     return textOutcome(
-      `upstream response for status ${status} used an unsupported media type "${safeEssence}"`,
+      `upstream response for status ${status} used an unsupported media type ${quoted === undefined ? '(withheld)' : `"${quoted}"`}`,
       true,
     );
   }
@@ -502,10 +527,13 @@ const EXPONENT_RE = /\d[eE]/u;
 // only fails closed). With any backslash present, an escaped secret (`\/`,
 // `\uXXXX`) differs from its parsed form, and with a digit followed by `e`,
 // a number may (`9.87654321e8` parses to 987654321), so the tree walk runs
-// over the whole envelope as well. Every OTHER envelope field (status,
-// contentType, and anything a later layer adds, such as forwarded headers or
-// pagination hints) is always tree-scanned: the raw text only stands in for
-// `data`, so a new field can never silently skip the scan.
+// over the whole envelope as well. A digit secret of 16 or more digits is
+// matched by value, which no spelling check can stand in for (leading zeros,
+// rounding), so while one is registered the tree walk always runs. Every
+// OTHER envelope field (status, contentType, and anything a later layer
+// adds, such as forwarded headers or pagination hints) is always
+// tree-scanned: the raw text only stands in for `data`, so a new field can
+// never silently skip the scan.
 export const envelopeHasSecret = (
   redactor: Redactor,
   rawJson: string,
@@ -523,7 +551,12 @@ export const envelopeHasSecret = (
   ) {
     return true;
   }
-  return (rawJson.includes('\\') || EXPONENT_RE.test(rawJson)) && scanSafely(redactor, envelope);
+  return (
+    (redactor.hasLongDigitValues?.() !== false ||
+      rawJson.includes('\\') ||
+      EXPONENT_RE.test(rawJson)) &&
+    scanSafely(redactor, envelope)
+  );
 };
 
 // Validates the envelope; with `diagnose`, a refusal also says why, for the
@@ -693,10 +726,10 @@ const mapSchemaSuccess = (opts: SchemaSuccessOptions): ToolCallOutcome => {
     );
   }
   if (branch === undefined) {
-    // Same upstream-controlled-essence redaction as mapNoSchemaSuccess's
-    // unsupported-media-type message above.
     const observed =
-      essence === undefined ? '(missing)' : sanitizeSpecText(redactor.redactString(essence), 128);
+      essence === undefined
+        ? '(missing)'
+        : (quotedMediaType(redactor, contentType, essence) ?? '(withheld)');
     return refused(
       textOutcome(
         `upstream response for status ${status} did not match a declared output branch (media type ${observed})`,

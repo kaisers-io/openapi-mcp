@@ -195,3 +195,97 @@ describe('mapResponse — a long numeric secret echoed as a JSON number', () => 
     expect(map(path, body, [PIN_20]).isError).toBe(false);
   });
 });
+
+describe('mapResponse — a long numeric secret echoed as a plain number spelled otherwise', () => {
+  // Numbers without an exponent or escape that parse to the secret's value:
+  // the double a serializer writes, another spelling of it, the value
+  // without the secret's leading zeros, and a decimal that rounds to it.
+  // The text and `_fields` paths compare by value anyway; they are controls.
+  it.each(
+    [
+      [PIN_20, '98765432109876540000'],
+      [PIN_20, '98765432109876543212'],
+      ['0123456789012345', '123456789012345'],
+      ['1000000000000000', '999999999999999.99'],
+    ].flatMap(([pin, echo]) => ALL_PATHS.map((path) => [pin, echo, path])),
+  )('withholds %s echoed as %s on the %s path', (pin, echo, path) => {
+    expect(withheld(map(path as Path, `{"pin":${echo},"note":"xy"}`, [pin as string]))).toBe(
+      BOUNDARY_WITHHELD_SUCCESS_TEXT,
+    );
+  });
+});
+
+// One response with its own status, media type and body
+const respond = (
+  status: number,
+  contentType: string,
+  body: string,
+): Partial<MapResponseOptions> => ({
+  outcome: {
+    kind: 'response',
+    status,
+    contentType,
+    bodyBytes: new TextEncoder().encode(body),
+    headers: {},
+    url: 'https://api.example.test/',
+  },
+});
+
+describe('mapResponse — an error excerpt that cleaning or reading the HTML turns into an escape', () => {
+  const KEY = 'sk_live_ABCDEF123456';
+  const TAIL = KEY.slice(1);
+  // Each body is one escape step away from the secret only once the excerpt
+  // is built: sanitizing deletes the invisible or control character, and
+  // reading an HTML page decodes its entities once more
+  it.each([
+    ['text/plain', `bad key &#115;\u200B${TAIL}`],
+    ['application/json', `bad key \\u0073\u0007${TAIL}`],
+    ['text/html', `<p>bad key &amp;#115;${TAIL}</p>`],
+    ['text/html', `<p>bad key &#92;u0073${TAIL}</p>`],
+  ])('reduces a %s error to its status: %j', (type, body) => {
+    const outcome = map('text', '', [KEY], respond(500, type, body));
+    expect(outcome.content[0]?.text).toBe('upstream request failed with status 500');
+  });
+
+  it('keeps an ordinary excerpt with an escape in it', () => {
+    const outcome = map('text', '', [KEY], respond(500, 'text/html', '<p>a &amp;#38; b</p>'));
+    expect(outcome.content[0]?.text).toBe('upstream request failed with status 500: a &#38; b');
+  });
+});
+
+describe('mapResponse — a secret in the media type an error quotes', () => {
+  const KEY = 'sk_live_ABCDEF123456';
+  const types = [
+    String.raw`application/\u0073k_live_\u0041\u0042\u0043\u0044\u0045\u0046123456`,
+    // Lowercasing would hide the literal echo of a mixed-case secret
+    `application/${KEY}`,
+    // A C1 control the cleaning deletes, inside the secret
+    `application/sk_\u0085live_ABCDEF123456`,
+  ];
+
+  it('leaves out a lowercase secret the upstream sent in upper case', () => {
+    const lower = 'sk_live_abcdef123456';
+    const type = `application/${lower.toUpperCase()}`;
+    const text = map('text', '', [lower], respond(200, type, 'x')).content[0]?.text ?? '';
+    expect(text).toBe('upstream response for status 200 used an unsupported media type (withheld)');
+  });
+
+  it.each(types)('leaves out %j on the no-schema path', (type) => {
+    const text = map('text', '', [KEY], respond(200, type, 'x')).content[0]?.text ?? '';
+    expect(text).toBe('upstream response for status 200 used an unsupported media type (withheld)');
+  });
+
+  it.each(types)('leaves out %j on the unmatched-branch path', (type) => {
+    const text = map('structured', '', [KEY], respond(200, type, 'x')).content[0]?.text ?? '';
+    expect(text).toBe(
+      'upstream response for status 200 did not match a declared output branch (media type (withheld))',
+    );
+  });
+
+  it('still quotes an ordinary media type', () => {
+    const text = map('text', '', [KEY], respond(200, 'Application/PDF', 'x')).content[0]?.text;
+    expect(text).toBe(
+      'upstream response for status 200 used an unsupported media type "application/pdf"',
+    );
+  });
+});

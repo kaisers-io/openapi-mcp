@@ -866,18 +866,15 @@ describe('mapResponse — no outputSchema (validator undefined)', () => {
     expect(text).toContain('image/png');
   });
 
-  // The unsupported-media-type message interpolates the upstream-controlled
-  // Content-Type essence. A hostile upstream can echo a registered secret
-  // through its own Content-Type header, so that essence must be redacted
-  // (not merely sanitize-truncated) before it reaches this error text.
-  // Secret is lowercase because mediaEssence() lowercases the observed
-  // essence before it ever reaches this message.
-  it('an unsupported Content-Type whose essence contains a registered secret is redacted, not echoed', () => {
+  // The unsupported-media-type message quotes the upstream's Content-Type
+  // essence, which can echo a registered secret: the media type is then left
+  // out of the message.
+  it('an unsupported Content-Type whose essence contains a registered secret is left out, not echoed', () => {
     const secret = 'leaked-secret-value';
     const outcome = response(200, `application/x-${secret}-blob`, new Uint8Array([0x01]));
     const redactor = createRedactor([secret]);
     const text = isError(mapResponse(defaultOpts({ outcome, redactor })));
-    expect(text).toContain('[redacted]');
+    expect(text).toContain('(withheld)');
     expect(text).not.toContain(secret);
   });
 
@@ -972,15 +969,13 @@ describe('mapResponse — outputSchema present (validator defined)', () => {
     expect(text).toContain('application/xml');
   });
 
-  // Same upstream-controlled-essence redaction as the no-outputSchema
-  // unsupported-media-type message, for the outputSchema branch-mismatch
-  // message.
-  it('a mismatched Content-Type essence containing a registered secret is redacted, not echoed', () => {
+  // The same for the outputSchema branch-mismatch message
+  it('a mismatched Content-Type essence containing a registered secret is left out, not echoed', () => {
     const secret = 'leaked-secret-value';
     const outcome = response(200, `application/x-${secret}-blob`, '{}');
     const redactor = createRedactor([secret]);
     const text = isError(mapResponse(buildOpts({ outcome, redactor })));
-    expect(text).toContain('[redacted]');
+    expect(text).toContain('(withheld)');
     expect(text).not.toContain(secret);
   });
 

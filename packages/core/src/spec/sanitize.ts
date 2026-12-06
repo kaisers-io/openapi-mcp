@@ -48,7 +48,8 @@ export const TRUNCATION_MARKER = '…[truncated]';
 // Ajv output is already capped at 10 entries; this bounds a single hostile entry.
 export const DISPLAY_TEXT_MAX = 8192;
 
-const truncate = (cleaned: string, maxLength: number): string => {
+// Cuts an already cleaned text, changing nothing else
+export const truncateText = (cleaned: string, maxLength: number): string => {
   if (cleaned.length <= maxLength) {
     return cleaned;
   }
@@ -65,7 +66,7 @@ const truncate = (cleaned: string, maxLength: number): string => {
 
 export const sanitizeSpecText = (raw: string, maxLength: number): string => {
   const cleaned = raw.replaceAll(WHITESPACE_RUN_RE, ' ').replaceAll(CONTROL_AND_BIDI_RE, '').trim();
-  return truncate(cleaned, maxLength);
+  return truncateText(cleaned, maxLength);
 };
 
 // A markdown link `[text](url)` or image `![text](url)` keeps only its text:
@@ -91,5 +92,5 @@ export const sanitizeDisplayText = (raw: string, maxLength: number): string => {
     .replaceAll('\t', ' ')
     .replaceAll(CONTROL_AND_BIDI_RE, '')
     .trim();
-  return truncate(cleaned, maxLength);
+  return truncateText(cleaned, maxLength);
 };
