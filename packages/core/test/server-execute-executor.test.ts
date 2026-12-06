@@ -1432,6 +1432,9 @@ describe('createExecutor — forwarded upstream response headers', () => {
 
 describe('createExecutor — pagination hints', () => {
   const SECRET = 'example-token-not-a-secret-456';
+  // Standard Base64 carries '+', which a query string reads as a space
+  const PLUS_SECRET = 'example+token/not+a+secret==';
+  const AMP_SECRET = 'example&token-not-a-secret';
   const listReposOp: NamedOperation = {
     toolName: 'listRepos',
     operation: {
@@ -1523,7 +1526,10 @@ describe('createExecutor — pagination hints', () => {
     const tool = snapshot.toolsByName[op.toolName] as SnapshotTool;
     const { deps, calls } = recordingTransport(response);
     const executor = createExecutor(
-      baseConfig({ validators: validatorsFor(snapshot), redactor: createRedactor([SECRET]) }),
+      baseConfig({
+        validators: validatorsFor(snapshot),
+        redactor: createRedactor([SECRET, PLUS_SECRET, AMP_SECRET]),
+      }),
       deps,
     );
     const outcome = await executor(tool, args, freshSignal());
@@ -1595,6 +1601,50 @@ describe('createExecutor — pagination hints', () => {
     );
     expect(nextOf(outcome)).toBeNull();
     expect(JSON.stringify(outcome)).not.toContain(SECRET);
+  });
+
+  const textOp: NamedOperation = {
+    ...listReposOp,
+    toolName: 'listReposText',
+    operation: {
+      ...listReposOp.operation,
+      responses: { '200': { description: 'ok', headers: { Link: {} } } },
+    },
+  };
+
+  it.each([
+    ['a structured', listReposOp],
+    ['a text', textOp],
+  ])(
+    'withholds %s hint whose Link echoes a secret that query decoding would change',
+    async (_label, op) => {
+      // The query reads '+' as a space, so the decoded hint no longer matches
+      // the secret; the Link header as sent still does.
+      const { outcome } = await call(
+        op,
+        page(`<https://api.example.test/orgs/acme/repos?sort=${PLUS_SECRET}>; rel="next"`),
+        { org: 'acme' },
+      );
+      expect(outcome.isError).toBe(false);
+      expect(JSON.stringify(outcome)).not.toContain('example token');
+      if (op === textOp) {
+        expect(outcome.content.at(-1)?.text).toBe('pagination: {"next":null}');
+      } else {
+        expect(nextOf(outcome)).toBeNull();
+      }
+    },
+  );
+
+  it('withholds a text hint that carries a secret as markup entities', async () => {
+    const { outcome } = await call(
+      textOp,
+      page(
+        '<https://api.example.test/orgs/acme/repos?sort=example%26amp%3Btoken-not-a-secret>; rel="next"',
+      ),
+      { org: 'acme' },
+    );
+    expect(outcome.isError).toBe(false);
+    expect(outcome.content.at(-1)?.text).toBe('pagination: {"next":null}');
   });
 
   it('maps a body cursor (next_cursor -> cursor), keeping the other arguments', async () => {
@@ -2149,14 +2199,6 @@ describe('createExecutor — pagination hints', () => {
   });
 
   it('adds the hint as its own text block for a paginated tool without an output schema', async () => {
-    const textOp: NamedOperation = {
-      ...listReposOp,
-      toolName: 'listReposText',
-      operation: {
-        ...listReposOp.operation,
-        responses: { '200': { description: 'ok', headers: { Link: {} } } },
-      },
-    };
     const { outcome } = await call(
       textOp,
       page('<https://api.example.test/orgs/acme/repos?page=2>; rel="next"'),

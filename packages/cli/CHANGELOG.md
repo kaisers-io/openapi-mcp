@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   server both check the name before the call is recorded or sent. A name with a NUL character
   (U+0000) fails with `operation name invalid: an api.call() name cannot contain U+0000`.
   Programs that call real operation names are not affected.
+- **A pagination hint is checked for a secret in the `Link` header as sent.** The server scans
+  the `Link` header and the hint built from it, literally and decoded, as it does for forwarded
+  headers. On a hit `pagination.next` is `null`.
 
 ### Changed
 
