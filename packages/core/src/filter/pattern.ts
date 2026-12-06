@@ -339,6 +339,14 @@ const selectorError = (raw: string, problem: string, reason?: ErrorReason): Erro
 
 const methodOf = (value: string, selector: string): FilterMethod => {
   const method = value.toUpperCase();
+  // RFC 9110 lets a method contain `*`, and a spec may declare one. It is
+  // never a wildcard here: a method is compared exactly, so such a --deny
+  // would not deny every operation. Refused for every spec.
+  if (method.includes('*')) {
+    throw usageError(
+      `a "${selector}" filter pattern takes one method and no wildcard; write "path:/**" for every operation, or one pattern per method, such as "method:delete"`,
+    );
+  }
   if (!isFilterMethod(method)) {
     throw usageError(
       `a "${selector}" filter pattern needs an HTTP method: one of ${[...STANDARD_FILTER_METHODS].join(', ')}, or one the spec declares under additionalOperations`,

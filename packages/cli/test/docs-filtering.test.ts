@@ -70,7 +70,7 @@ const ORDERS = [
 const WITH_ID = [...ORDERS, 'listCustomers', 'removeCustomer', 'customerDelete'];
 
 describe('docs/filtering.md', () => {
-  it('parses every pattern it shows, and rejects the earlier syntax with the replacement', () => {
+  it('parses every pattern it shows, and rejects the earlier syntax and a method wildcard with the replacement', () => {
     const shown = [...GUIDE.matchAll(/--(?:allow|deny) "(?<pattern>[^"]+)"/gu)].map(
       (match) => match.groups?.['pattern'] ?? '',
     );
@@ -80,6 +80,9 @@ describe('docs/filtering.md', () => {
       ['GET /orders/**', 'route:GET /orders/**'],
       ['**', 'path:/**'],
       ['read*', 'operationId:read*'],
+      // A wildcard in the method is refused for every spec
+      ['method:*', 'write "path:/**" for every operation'],
+      ['route:* /**', 'write "path:/**" for every operation'],
     ]);
     for (const raw of shown) {
       const replacement = earlier.get(raw);
