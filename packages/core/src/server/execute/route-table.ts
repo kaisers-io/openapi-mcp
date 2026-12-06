@@ -1,5 +1,6 @@
 import {
   decodeSegment,
+  foldCase,
   mayHaveOtherReadings,
   splitPath,
   templateReadings,
@@ -115,7 +116,7 @@ const segmentMatches = (
 ): boolean => {
   // Every step that reads characters or positions is charged
   spend(work, segment.length + 1);
-  const text = fold ? segment.toLowerCase() : segment;
+  const text = fold ? foldCase(segment) : segment;
   let reachable = new Set([0]);
   for (const token of tokens) {
     const next = new Set<number>();
@@ -127,7 +128,7 @@ const segmentMatches = (
         next.add(end);
       }
     } else {
-      const literal = fold ? token.literal.toLowerCase() : token.literal;
+      const literal = fold ? foldCase(token.literal) : token.literal;
       // Each comparison reads up to the literal's length
       spend(work, reachable.size * (literal.length + 1));
       for (const start of reachable) {
@@ -185,10 +186,9 @@ export const withReadings = (entry: RouteEntry): Route[] => {
   ];
 };
 
-// Routes are indexed by method, segment count and their first segment that
-// is plain text: its position and its text in lower case, so matching
-// regardless of case finds it too. `/{tenant}/orders` is under `1 orders`. A
-// route with no plain segment is under `*`. Only these can match a request.
+// Routes are indexed by method, segment count and their first plain-text segment: its position
+// and its folded text (foldCase), so matching regardless of case finds it too. `/{tenant}/orders`
+// is under `1 orders`. A route with no plain segment is under `*`. Only these can match a request.
 const WILDCARD = '*';
 const groupOf = (method: string, count: number, anchor: string): string =>
   `${method} ${String(count)} ${anchor}`;
@@ -198,7 +198,7 @@ const anchorOf = (route: Route): string => {
   );
   const [token] = route.segments[index] ?? [];
   return token !== undefined && 'literal' in token
-    ? `${String(index)} ${token.literal.toLowerCase()}`
+    ? `${String(index)} ${foldCase(token.literal)}`
     : WILDCARD;
 };
 
@@ -231,7 +231,7 @@ export const createRouteTable = (
   ): Route[] => {
     const anchors = [
       WILDCARD,
-      ...segments.map((segment, at) => `${String(at)} ${segment.toLowerCase()}`).slice(1),
+      ...segments.map((segment, at) => `${String(at)} ${foldCase(segment)}`).slice(1),
     ];
     for (const candidate of methodsFor(method)) {
       const found = anchors

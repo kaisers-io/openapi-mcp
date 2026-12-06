@@ -103,13 +103,18 @@ In `discover` mode, the names are arguments of `call_operation`, not tool names,
 
 Each API keeps its own base URL, headers, OAuth token source, egress policy, filters and
 routes. The server sends an API's credentials only to URLs under that API's own base URL,
-also when two APIs share an origin. The server refuses a redirect into another API's base path
-unless the API enables `allow-offsite-redirects`, and even then it sends the redirected
-request without the API's credentials.
+also when two APIs share an origin. A URL is under the base URL only when its path, as
+written, starts with the base path as written in the configuration. The case of the hex digits
+in a `%XX` escape is the one difference allowed. A path that differs in letter case, in
+repeated slashes, dot segments or escapes is outside it: it gets no credentials, and a redirect
+to it is refused like any other redirect off the API. The server refuses a redirect into
+another API's base path unless the API enables `allow-offsite-redirects`, and even then it
+sends the redirected request without the API's credentials.
 
 The server refuses to start in these cases:
 
-- Two base URLs overlap, meaning one lies within the other.
+- Two base URLs overlap, meaning one lies within the other, also when they differ only in
+  letter case, including a letter that only folds to another through upper case (`ſ` and `s`).
 - Two APIs load the same spec with the same cache key. Give one of them its own
   `--cache-key`.
 

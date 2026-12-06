@@ -229,7 +229,7 @@ export {
   RESERVED_API_NAMES,
 } from './toolgen/qualify.ts';
 export { withinApi } from './server/execute/hop-authorizer.ts';
-export { pathReadings } from './server/execute/path-readings.ts';
+export { foldCase, pathReadings } from './server/execute/path-readings.ts';
 export {
   compileRoutes,
   createRouteTable,

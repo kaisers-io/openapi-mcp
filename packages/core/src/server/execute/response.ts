@@ -110,7 +110,7 @@ const PINNED_ERROR_TEXT: Record<PinnedErrorReason, string> = {
   'redirect-refused':
     'the upstream server redirected to a URL that is not an operation this server exposes, which is not followed; the original request reached the upstream and may have been applied, so do not retry it blindly',
   'redirect-offsite':
-    'the upstream server redirected outside the API base URL, which is not followed unless the server runs with --allow-offsite-redirects; the original request reached the upstream and may have been applied, so do not retry it blindly',
+    'the upstream server redirected outside the API base URL (another host, another path, or the base path spelled differently from the configured base URL, for example in letter case), which is not followed unless the server runs with --allow-offsite-redirects; the original request reached the upstream and may have been applied, so do not retry it blindly',
 };
 
 // These texts already warn against a blind retry (issue #25)

@@ -165,6 +165,22 @@ describe('assertSeparateBases and assertSeparateNamespaces (#16)', () => {
     ).toThrow('overlap');
   });
 
+  it('refuses a base URL that equals another only when case folds through upper case', () => {
+    // The long s (ſ) as s, the dotless i (ı) as i, final and medial sigma
+    for (const [first, second] of [
+      ['/%C5%BFhop', '/shop'],
+      ['/ap%C4%B1', '/API/v1'],
+      ['/%CE%BF%CE%B4%CF%82', '/%CE%9F%CE%94%CE%A3/x'],
+    ]) {
+      expect(() =>
+        assertSeparateBases([
+          api('a', `https://api.example.test${String(first)}`),
+          api('b', `https://api.example.test${String(second)}`),
+        ]),
+      ).toThrow('overlap');
+    }
+  });
+
   // Review of #16: the check uses the readings the credential scope uses
   it('refuses a base URL that overlaps another only once decoded', () => {
     expect(() =>

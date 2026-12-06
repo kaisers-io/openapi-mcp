@@ -602,6 +602,8 @@ ignored.
 A concrete path matches before a template, as OpenAPI defines. Templates are not ranked against
 each other: when two templates match and one of them is not exposed, the server refuses the
 request. Matching that ignores letter case can only add a refusal, never allow a request.
+Such matching folds case through upper case too, as an upstream that compares in upper case
+does: `ſ` counts as `s` and `ı` as `i`.
 
 The same holds for the ways common servers rewrite a path before routing. The server tries each
 of these readings:
@@ -617,6 +619,14 @@ So `x%2F..%2F%2Fdenied` counts as `/denied`. The server matches the base path in
 readings, both in the request and in the configured base URL. An id such as
 `group%2Fproject` still reaches its own operation. But no reading may reach an operation that
 is not exposed, and a reading that climbs out of the base path counts as leaving the API.
+
+The base path decides whether a request is on the API at all. A request is on the API only
+when its path, as written, starts with the base path as written in `--base-url` (or the spec's
+`servers`). The case of the hex digits in a `%XX` escape is the one difference allowed, since
+RFC 3986 §6.2.2.1 makes them equivalent. RFC 9110 §4.2.3 compares every other part of a URL but
+the scheme and host case-sensitively, so a path that differs in letter case is off the API. So
+is one that differs in repeated slashes, dot segments or other escapes. These readings, and the
+base path compared regardless of case, can only add a refusal.
 
 An excluded operation's own path counts in these readings too, so a spec path
 `/denied//export` also refuses a request for `/denied/export`.
@@ -660,8 +670,16 @@ path on the API that matches no operation. The tool error then says that the ori
 reached the upstream and may have been applied.
 
 The server does not follow a redirect off the API (another origin, or outside the base path)
-unless `serve` runs with `--allow-offsite-redirects`. The egress policy applies either way, and
-the server authorizes a later hop back onto the API again.
+unless `serve` runs with `--allow-offsite-redirects`. A path that matches the base path only in
+another spelling, such as another letter case, counts as off the API (see
+[How a request is matched](#how-a-request-is-matched)). The egress policy applies either way,
+and the server authorizes a later hop back onto the API again. Even with the opt-in, a redirect
+is refused when one of its readings, compared with the base path regardless of case, reaches an
+operation that is not exposed or no operation at all.
+
+With several APIs, a redirect off the API is sent without that API's credentials. With one API,
+the server keeps the credentials on a redirect that stays on the same origin, as described in
+[Outbound requests](#outbound-requests-ssrf).
 
 ### Cost and limits
 
