@@ -1647,7 +1647,7 @@ describe('createExecutor — pagination hints', () => {
   );
 
   it.each([
-    ['part of a secret percent-encoded', PLUS_SECRET.replace('e', '%65')],
+    ['part of a secret percent-encoded', '%65xample+token/not+a+secret=='],
     ['a secret with a space and a plus', SPACE_SECRET.replaceAll(' ', '%20')],
   ])('withholds a hint whose Link carries %s', async (_label, sent) => {
     const { outcome } = await call(
