@@ -123,6 +123,10 @@ The spec URL must not carry a credential itself: user and password in the URL, o
 parameter such as `token=` or `api_key=`, are refused. Use `--spec-basic-auth-env` for a user
 and password, `--spec-header-env` for a token.
 
+A spec whose text holds the spec credential itself is refused with `the spec contains the
+credential sent with --spec-header-env or --spec-basic-auth-env`: tool descriptions would hand
+it to the model. The API owner has to serve a spec without it.
+
 The spec URL must use `https`, unless its host is loopback. Over plain `http` the start fails
 with `refusing to send a --spec-header-env or --spec-basic-auth-env credential in cleartext`. `--allow-insecure-http`
 permits it on `serve`, `check`, `tools` and `cache refresh`. Add it only if the spec has no

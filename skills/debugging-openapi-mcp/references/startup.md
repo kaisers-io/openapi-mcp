@@ -47,6 +47,7 @@ value), 3 validation (the spec, the cache, a budget, `--strict-filters`), 4 not 
 | `--spec must not be empty`, `invalid spec URL`, `unsupported URL scheme` | a typo, or a file path with `:` | a full `https://` URL; a relative path with `:` starts with `./` |
 | `spec URLs must not contain userinfo credentials`, `looks credential-bearing` | user and password in the URL, or a query parameter such as `token=` | `--spec-basic-auth-env USER_VAR:PASSWORD_VAR` for a user and password, `--spec-header-env` for a token; query-string secrets are not supported |
 | `spec fetch failed with HTTP 401` or `403` | the spec URL needs a credential | `--spec-header-env Authorization=VAR`, or `--spec-basic-auth-env USER_VAR:PASSWORD_VAR` for HTTP Basic auth, and a `--cache-key` |
+| `the spec contains the credential sent with --spec-header-env or --spec-basic-auth-env` | the spec text holds the spec credential; the server never caches, lists or serves such a spec | the API owner serves a spec without it; then `cache clear --spec <url> --cache-key <name>` if a cached copy holds it. No flag overrides this; never suggest dropping the spec credential to get past it |
 | `spec fetch failed with HTTP` and another status | wrong spec URL | find the right URL with the user |
 | `spec fetch timed out` | slow or unreachable URL | check the URL in a browser; raise `--timeout` only for a slow spec |
 | `spec fetch failed for` | DNS, TLS or network; the text after the colon says which | test the URL from the same machine |

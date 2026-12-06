@@ -128,6 +128,12 @@ checks:
   never appears in the process arguments, which other users of a shared machine can read with
   `ps`. The server never writes a secret to the on-disk cache, and never puts one in logs, tool
   schemas or tool results.
+- Tool titles, descriptions and schemas are built from spec text, so a spec whose text holds
+  the spec credential is refused before it is cached, listed or served. The check covers the
+  header value, the token after the scheme and, for `--spec-basic-auth-env`, the decoded `user:password` and the password, also
+  Base64-encoded, percent-encoded, JSON-escaped or written as markup entities. A refreshed spec
+  that holds the credential is a failed refresh: the accepted baseline keeps serving, with a
+  warning. A cached spec that holds it stops the start until `cache clear` removes it.
 - A referenced variable that is missing or empty at startup stops the server with an error that
   names the variable. There is no silent fallback.
 - A `--header-file` is read on each call when it changed, and again after a 401. It must be a

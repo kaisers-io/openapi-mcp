@@ -41,6 +41,7 @@ import type { NormalizedSpec, OmittedOperation, OperationRecord } from './normal
 import { parseSpecText } from './parse.ts';
 import { operationKeysOf, pendingCandidateKeys, withholdRemoved } from './pending-candidate.ts';
 import { serverUrlRejectedWarning } from './server-url.ts';
+import { refuseSpecCredential } from './spec-credential.ts';
 import { validateSpecDocument } from './validate.ts';
 import type { OpenapiVersion } from './validate.ts';
 
@@ -164,13 +165,18 @@ const enforceOperationBudget = (spec: NormalizedSpec): void => {
 
 // Parse, validate, check every $ref, normalize, and enforce the raw operation
 // cap. Every cache write happens downstream of this function, so an
-// unvalidated, dangling-$ref or over-limit spec can never reach the disk. The
+// unvalidated, dangling-$ref or over-limit spec, or one that holds the spec
+// credential, can never reach the disk. The
 // validated document itself is what gets cached: it is the
 // source's own size, where its dereferenced form was 15-30x larger.
-const processSpecText = async (text: string): Promise<ProcessedSpec> => {
+const processSpecText = async (
+  text: string,
+  specHeaders: readonly ResolvedHeader[],
+): Promise<ProcessedSpec> => {
   const parsed = parseSpecText(text);
   const validated = await validateSpecDocument(parsed);
   checkRefs(validated.document);
+  refuseSpecCredential(validated.document, specHeaders);
   const spec = normalizeSpec(validated.document, validated.version);
   enforceOperationBudget(spec);
   return { spec, document: validated.document };
@@ -185,10 +191,15 @@ const processSpecText = async (text: string): Promise<ProcessedSpec> => {
 // Entries written before the cache format bump hold the dereferenced document
 // instead of the source one; that is still a valid, $ref-free (up to cycle
 // markers) document and goes through the same path.
+// The spec credential check does run again: every path that serves a spec
+// passes this function or processSpecText, so an entry written before the
+// check existed is refused too.
 const processCachedDocument = (
   document: Record<string, unknown>,
   openapiVersion: OpenapiVersion,
+  specHeaders: readonly ResolvedHeader[],
 ): ProcessedSpec => {
+  refuseSpecCredential(document, specHeaders);
   const spec = normalizeSpec(document, openapiVersion);
   // Re-enforced per run: an entry written under an older, larger limit must
   // not bypass the current one. The exposed-set budget runs in finish.
@@ -217,11 +228,12 @@ const processCachedDocument = (
 const reusableAcceptedDocument = (
   cached: CacheEntry | undefined,
   sourceContentHash: string,
+  specHeaders: readonly ResolvedHeader[],
 ): ProcessedSpec | undefined =>
   cached !== undefined &&
   cached.meta.schemaVersion === CACHE_META_SCHEMA_VERSION &&
   cached.meta.sourceContentHash === sourceContentHash
-    ? processCachedDocument(cached.acceptedDocument, cached.meta.openapiVersion)
+    ? processCachedDocument(cached.acceptedDocument, cached.meta.openapiVersion, specHeaders)
     : undefined;
 
 // FAIL CLOSED on a corrupt entry. A silent refetch would re-enter
@@ -341,7 +353,11 @@ const runSpecPipelineOnce = async (
       : evaluateFreshness(cached.meta, opts.nowMs, opts.ttlMs);
 
   if (cached !== undefined && decision.kind === 'fresh') {
-    const processed = processCachedDocument(cached.acceptedDocument, cached.meta.openapiVersion);
+    const processed = processCachedDocument(
+      cached.acceptedDocument,
+      cached.meta.openapiVersion,
+      opts.specHeaders,
+    );
     return finish(processed, opts, warnings, {
       contentHash: cached.meta.sourceContentHash,
       displaySource: cached.meta.displaySource,
@@ -435,8 +451,12 @@ const runSpecPipelineOnce = async (
       // failed cache write is not a failed refresh: the last-known-good rule
       // covers the network and the spec, not our own inability to persist.
       // Only the fetch and the validation may fall back.
-      const reused = reusableAcceptedDocument(cached, refreshed.loaded.contentHash);
-      processedRefresh = reused ?? (await processSpecText(refreshed.loaded.text));
+      const reused = reusableAcceptedDocument(
+        cached,
+        refreshed.loaded.contentHash,
+        opts.specHeaders,
+      );
+      processedRefresh = reused ?? (await processSpecText(refreshed.loaded.text, opts.specHeaders));
       // The persisted-document budget depends on the spec alone, so a document
       // over it is a failed refresh, not a failed cache write. Checked only for
       // a new document that a cache will persist: the accepted one already
@@ -530,7 +550,11 @@ const runSpecPipelineOnce = async (
           { replaceValidators: false, expected: { meta: cached.meta } },
           warnings,
         );
-  const processed = processCachedDocument(cached.acceptedDocument, cached.meta.openapiVersion);
+  const processed = processCachedDocument(
+    cached.acceptedDocument,
+    cached.meta.openapiVersion,
+    opts.specHeaders,
+  );
   return finish(processed, opts, warnings, {
     contentHash: cached.meta.sourceContentHash,
     displaySource: cached.meta.displaySource,
@@ -620,7 +644,11 @@ const serveStale = async (
   warnings.push(
     `spec refresh failed, serving the last known good accepted baseline: ${describeCause(error)}`,
   );
-  const processed = processCachedDocument(cached.acceptedDocument, cached.meta.openapiVersion);
+  const processed = processCachedDocument(
+    cached.acceptedDocument,
+    cached.meta.openapiVersion,
+    opts.specHeaders,
+  );
   return finish(processed, opts, warnings, {
     contentHash: cached.meta.sourceContentHash,
     displaySource: cached.meta.displaySource,
@@ -794,7 +822,11 @@ const commitRefresh = async (
     if (overBudget !== undefined) {
       warnings.push(overBudget);
     }
-    const baseline = processCachedDocument(cached.acceptedDocument, cached.meta.openapiVersion);
+    const baseline = processCachedDocument(
+      cached.acceptedDocument,
+      cached.meta.openapiVersion,
+      opts.specHeaders,
+    );
     return finish(baseline, opts, warnings, {
       contentHash: cached.meta.sourceContentHash,
       candidateContentHash: written.candidateContentHash,
