@@ -111,7 +111,7 @@ takes every serve option`. Run `check` with the full serve command line instead.
 | `declares no oauth2 clientCredentials flow`, `the spec token URL is invalid` | the spec has no usable token URL | `--upstream-oauth-token-url <url>` |
 | `too many --upstream-oauth-scope values`, `a scope is one RFC 6749 scope-token` | over 64 scopes, or a scope with a space or quote | one flag per scope |
 | `the OAuth token URL is refused` | token URL private or not allowed | check the URL with the user |
-| `too trivial to redact safely`, `secret exceeds the redaction length budget`, `too many secrets to redact` | a secret that is part of `[redacted]`, over 8,192 characters, or more than 64 secrets | a real secret; fewer headers or APIs |
+| `too trivial to redact safely`, `secret exceeds the redaction length budget`, `too many secrets to redact` | a secret that is part of `[redacted]` (or a Basic user name with an empty password that is), over 8,192 characters, or more than 64 secrets | a real secret or key, or add the password variable to `--basic-auth-env`/`--spec-basic-auth-env`; fewer headers or APIs |
 | `refusing to send a --spec-header-env or --spec-basic-auth-env credential in cleartext` | an `http://` spec URL to a host that is not loopback | an `https://` spec URL; `--allow-insecure-http` (also on `tools` and `cache refresh`) only if the user agrees |
 | `--spec-header-env and --spec-basic-auth-env only apply to URL spec sources` | a file spec with a spec credential | remove the spec credential flag |
 | `--spec-basic-auth-env cannot be combined with --spec-header-env Authorization=...` | both set the spec fetch's `Authorization` | keep one |

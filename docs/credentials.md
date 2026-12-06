@@ -163,8 +163,11 @@ header or `--upstream-oauth-*`, and the redaction covers the header, the decoded
 `user:password` and the password (8 or more characters). The user name alone is redacted where
 it is the credential: at any length with an empty password, as with `--basic-auth-env API_KEY`,
 and from 8 characters on with a password shorter than 8 characters, such as a placeholder `X`.
-Otherwise it is an identifier and is not redacted. `--header-env Authorization=VAR` with a
-variable that holds the finished `Basic <base64 of user:password>` value works as well.
+Otherwise it is an identifier and is not redacted. A redacted user name is removed wherever it
+appears in output, and with an empty password a user name that is part of `[redacted]` (such as
+`red`) stops the server at startup with `too trivial to redact safely`.
+`--header-env Authorization=VAR` with a variable that holds the finished
+`Basic <base64 of user:password>` value works as well.
 
 To see what an API expects, run `openapi-mcp tools --spec <url|file>`. It prints one `auth:` line
 per security scheme of the spec with the flag to use, for example:

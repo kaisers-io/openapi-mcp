@@ -19,7 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--basic-auth-env API_KEY` or `--spec-basic-auth-env USER_ENV`, the server removes the user
   name from output at any length, like a `--header-env` value. With a password shorter than 8
   characters, such as a placeholder `X`, it removes a user name of 8 or more characters. A user
-  name with a longer password stays an identifier.
+  name with a longer password stays an identifier. A user name redacted this way is removed
+  wherever it appears in output. With an empty password, a user name that is part of
+  `[redacted]` (such as `red`) stops the server at startup with `too trivial to redact safely`.
 
 ### Changed
 
