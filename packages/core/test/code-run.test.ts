@@ -398,12 +398,19 @@ describe('runScript — the report stays bounded and the host stays up', () => {
     };
     const report = await run(
       `String.prototype.includes = () => false;
-      try { await api.call('getThing\\u0000x', {}); } catch (error) { return error.message; }`,
+      const errors = [];
+      for (const name of ['getThing\\u0000x', 'x'.repeat(128) + '\\u0000']) {
+        try { await api.call(name, {}); } catch (error) { errors.push(error.message); }
+      }
+      return errors;`,
       record,
     );
     expect(report).toStrictEqual({
       ok: true,
-      result: 'operation name invalid: an api.call() name cannot contain U+0000',
+      result: [
+        'operation name invalid: an api.call() name cannot contain U+0000',
+        'operation name too long: at most 128 characters per api.call() name',
+      ],
       calls: [],
     });
     expect(seen).toStrictEqual([]);

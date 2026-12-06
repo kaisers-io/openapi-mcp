@@ -39,8 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fails with an error the program can catch:
   `operation name too long: at most 128 characters per api.call() name`. The sandbox and the
   server both check the name before the call is recorded or sent. A name with a NUL character
-  (U+0000) fails with `operation name invalid: an api.call() name cannot contain U+0000` instead
-  of being sent cut short at the NUL. Programs that call real operation names are not affected.
+  (U+0000) fails with `operation name invalid: an api.call() name cannot contain U+0000`.
+  Programs that call real operation names are not affected.
 
 ### Changed
 

@@ -109,7 +109,8 @@ for (const handle of [host, hostCall, hostLog]) {
 // `api` and `console`, and the host functions are reachable only through them.
 // It keeps the built-ins it uses before the script can replace them. A name
 // leaves QuickJS as a C string, which ends at a NUL, so a name with one is
-// refused here rather than sent cut short.
+// refused here rather than sent cut short. `name` is a primitive string by
+// then, whose `length` a script cannot redefine.
 const prelude = `(() => {
   const host = globalThis.__host;
   delete globalThis.__host;
@@ -122,7 +123,8 @@ const prelude = `(() => {
   globalThis.api = Object.freeze({
     call: async (name, args) => {
       if (typeof name !== 'string') throw new TypeError('api.call(name, args): name must be a string');
-      if (apply(includes, name, ['\\u0000'])) throw new Failure('operation name invalid: an api.call() name cannot contain U+0000');
+      // A longer name gets the length refusal from the host function, unscanned
+      if (name.length <= ${String(limits.nameChars)} && apply(includes, name, ['\\u0000'])) throw new Failure('operation name invalid: an api.call() name cannot contain U+0000');
       return parse(await host.call(name, args === undefined ? undefined : stringify(args)));
     },
   });
