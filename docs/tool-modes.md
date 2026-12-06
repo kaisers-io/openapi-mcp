@@ -182,16 +182,19 @@ such tasks.
 | Calls in flight at once | 4 |
 | Run time, calls included | 30 s |
 | Memory of the program | 48 MB, inside a WebAssembly memory of at most 80 MB |
+| Operation name of one call | 128 characters |
 | Arguments of one call | 100 KB of JSON |
 | Call results one program receives | 8 MB of JSON together |
 | Result | 50 KB of JSON |
 | `console.log` output | 10 KB |
 | Programs running at once in one server | 4 |
 
-A call past the call limit, the argument limit or the received-data limit fails with an error that
-names the limit, and the program can catch it and go on. A program past the time or memory limit
-ends. A result past 50 KB fails the whole program. The server cuts an error text to 8,192 characters
-and a call's name in `calls` to 128 characters. The values are fixed.
+A call past the call limit, the name limit, the argument limit or the received-data limit fails
+with an error that names the limit, and the program can catch it and go on. Operation names are
+shorter than 128 characters (JavaScript's `length`). A call with a longer name is refused before
+it is sent, so it never appears in `calls`. A program past the time or memory limit ends. A
+result past 50 KB fails the whole program. The server cuts an error text to 8,192 characters. The
+values are fixed.
 
 The limit of four programs at once holds for the whole server. Over HTTP, programs of all
 clients count together, and a fifth program gets an error that asks to try again.

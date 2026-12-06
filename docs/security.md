@@ -730,8 +730,10 @@ direct call.
   doing. It aborts the calls still in flight and never starts the calls still waiting. The
   WebAssembly memory has a fixed maximum, and the engine's heap limit sits below it. In a test,
   the engine's own limit alone let a program grow the process by more than a gigabyte. The
-  server also caps the number of calls, the calls in flight, the size of arguments, results
-  and log output, and runs at most four programs at once.
+  server also caps the number of calls, the calls in flight, the length of operation names, the
+  size of arguments, results and log output, and runs at most four programs at once. The name
+  and the arguments of each call are checked in the sandbox before they leave it, and again by
+  the server before it records or queues the call.
   [tool-modes.md](tool-modes.md#limits) lists the values.
 
 With [several APIs](several-apis.md), a program can read from one API and pass what it read

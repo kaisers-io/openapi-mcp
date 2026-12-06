@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import { describe, expect, it, vi } from 'vitest';
@@ -364,12 +365,42 @@ describe('runScript — the report stays bounded and the host stays up', () => {
     }
   });
 
-  it('cuts an oversized operation name in the call record', async () => {
+  it('refuses an operation name past 128 characters before it reaches the host', async () => {
+    const seen: string[] = [];
+    const record: NestedCall = (name) => {
+      seen.push(name);
+      return Promise.resolve({ ok: false, error: 'unknown operation' });
+    };
     const report = await run(
-      `try { await api.call('x'.repeat(100000), {}); } catch {} return 1;`,
-      () => Promise.resolve({ ok: false, error: 'unknown operation' }),
+      `const errors = [];
+      // A lone surrogate leaves QuickJS as three characters, so 100 of them
+      // are 100 inside the sandbox and 300 on the host
+      for (const name of ['x'.repeat(128), 'y'.repeat(129), 'z'.repeat(8 * 1024 * 1024), '\\uD800'.repeat(100)]) {
+        try { await api.call(name, {}); } catch (error) { errors.push(error.message); }
+      }
+      return errors;`,
+      record,
     );
-    expect(report.calls).toStrictEqual([{ name: 'x'.repeat(128), status: 'error' }]);
+    const refusal = 'operation name too long: at most 128 characters per api.call() name';
+    expect(report).toStrictEqual({
+      ok: true,
+      result: ['unknown operation', refusal, refusal, refusal],
+      calls: [{ name: 'x'.repeat(128), status: 'error' }],
+    });
+    expect(seen).toStrictEqual(['x'.repeat(128)]);
+  });
+
+  it('cuts the error text in the worker, so only the cut text reaches the host', async () => {
+    const worker = new Worker(new URL('../src/server/code/worker.ts', import.meta.url), {
+      workerData: { code: "throw new Error('z'.repeat(3e6));", limits: LIMITS },
+    });
+    try {
+      const [message] = (await once(worker, 'message')) as [{ ok: boolean; error: string }];
+      expect(message.ok).toBe(false);
+      expect(message.error).toHaveLength(SCRIPT_LIMITS.errorChars);
+    } finally {
+      await worker.terminate();
+    }
   });
 
   it('cuts the error text of a script', async () => {

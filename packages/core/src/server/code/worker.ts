@@ -58,28 +58,43 @@ const hostLog = vm.newFunction('log', (line) => {
     logsTruncated = true;
   }
 });
-const refusalOf = (args: string | undefined): string | undefined => {
+const NAME_TOO_LONG = `operation name too long: at most ${String(limits.nameChars)} characters per api.call() name`;
+const refusalOf = (nameChars: number, args: string | undefined): string | undefined => {
   if (nextId >= limits.calls) {
     return `call limit reached: at most ${String(limits.calls)} api.call() per script`;
+  }
+  if (nameChars > limits.nameChars) {
+    return NAME_TOO_LONG;
   }
   if (args !== undefined && Buffer.byteLength(args) > limits.argsBytes) {
     return `arguments too large: at most ${String(limits.argsBytes)} bytes of JSON per api.call()`;
   }
   return undefined;
 };
-// `name` and the JSON text of the arguments come from the prelude below. A
-// call past the budget or with oversized arguments throws here, so a script
-// cannot flood the host with messages; the host counts again.
+// `name` (a string) and the JSON text of the arguments come from the prelude
+// below. A call past the budget, with an oversized name or with oversized
+// arguments throws here, so a script cannot flood the host with messages; the
+// host counts again. The name's length is read inside QuickJS, so a long name
+// is refused before it is copied out. The copy is counted again: QuickJS hands
+// out a lone surrogate as three U+FFFD characters, so a name can grow on its
+// way out, and the host counts the copy.
 const hostCall = vm.newFunction('call', (name, args) => {
   const text = vm.typeof(args) === 'string' ? vm.getString(args) : undefined;
-  const refusal = refusalOf(text);
+  const refusal = refusalOf(
+    vm.getProp(name, 'length').consume((length) => vm.getNumber(length)),
+    text,
+  );
   if (refusal !== undefined) {
     return { error: vm.newError(refusal) };
+  }
+  const copied = vm.getString(name);
+  if (copied.length > limits.nameChars) {
+    return { error: vm.newError(NAME_TOO_LONG) };
   }
   const id = nextId++;
   const deferred = vm.newPromise();
   pending.set(id, deferred);
-  post({ type: 'call', id, name: vm.getString(name), args: text });
+  post({ type: 'call', id, name: copied, args: text });
   return deferred.handle;
 });
 const host = vm.newObject();
@@ -116,8 +131,13 @@ const describe = (handle: Parameters<QuickJSContext['dump']>[0]): string => {
     : String(error);
 };
 
+// The error text is cut here, so only the cut copy crosses to the host: a
+// slice the host took of a long text would keep the whole text in its memory
 const finish = (outcome: { ok: true; result: string } | { ok: false; error: string }): void => {
-  post({ type: 'done', ...outcome, logs, logsTruncated });
+  const cut = outcome.ok
+    ? outcome
+    : { ok: false as const, error: outcome.error.slice(0, limits.errorChars) };
+  post({ type: 'done', ...cut, logs, logsTruncated });
 };
 
 port.on('message', (message: FromHost) => {
