@@ -592,12 +592,19 @@ describe('response format url', () => {
   });
 });
 
+// Whether this Node's JavaScript engine parses inline modifier groups (24+)
+const modifiersParse = ((): boolean => {
+  try {
+    // oxlint-disable-next-line prefer-regex-literals -- a literal with a modifier group is a syntax error on Node 22
+    return new RegExp('(?s:a)', 'u') instanceof RegExp;
+  } catch {
+    return false;
+  }
+})();
+
 // JavaScript (`u` flag) and RE2 case-fold an inline `(?i:...)` group
 // differently, so no pattern that turns `i` on inline is enforced
 describe('response patterns with an inline ignore-case group', () => {
-  // `(?s:` is enforceable where JavaScript parses modifier groups at all
-  const modifiersParse = isEnforceablePattern('^(?s:a)$');
-
   it.skipIf(!modifiersParse)('differ between the two engines', () => {
     // oxlint-disable-next-line prefer-regex-literals -- a literal with a modifier group is a syntax error on Node 22, before skipIf runs
     const js = (pattern: string, value: string): boolean => new RegExp(pattern, 'u').test(value);
@@ -624,14 +631,54 @@ describe('response patterns with an inline ignore-case group', () => {
     expect(isEnforceablePattern(pattern)).toBe(false);
   });
 
-  // A modifier group needs a Node whose JavaScript engine parses it (24+)
   it.each([
     [String.raw`\bword\b`, true],
-    [String.raw`^(?s-i:x)\b`, modifiersParse],
+    [String.raw`^(?s-i:x)\b`, false],
     // `(?i:` inside a class and after an escaped backslash is a literal
     [String.raw`[(?i:]\b`, true],
     [String.raw`\\(?i`, false],
   ])('keeps %s: %s', (pattern, kept) => {
     expect(isEnforceablePattern(pattern)).toBe(kept);
   });
+});
+
+// RE2 treats `(?s:.)` and `(?m:$)` differently from JavaScript, and the
+// quantifier checks do not model modifier groups: none is enforced.
+describe('response patterns with an inline modifier group', () => {
+  it.skipIf(!modifiersParse)('differ between the two engines', () => {
+    // oxlint-disable-next-line prefer-regex-literals -- a literal with a modifier group is a syntax error on Node 22, before skipIf runs
+    const js = (pattern: string, value: string): boolean => new RegExp(pattern, 'u').test(value);
+    const re2 = (pattern: string, value: string): boolean | undefined =>
+      compileRe2Pattern(pattern)?.matches(value);
+    expect(js('^(?s:.)$', '\n')).not.toBe(re2('^(?s:.)$', '\n'));
+    expect(js(String.raw`^a(?m:$)\r$`, 'a\r')).not.toBe(re2(String.raw`^a(?m:$)\r$`, 'a\r'));
+  });
+
+  it.each([
+    '^(?s:a*)(?s:a*)(?s:a*)(?s:a*)b$',
+    '^a*(?m:)a*(?m:)a*(?m:)a*b$',
+    '^a*(?-m:)a*(?-m:)a*b$',
+    '^(?m:a+)(?m:a+)b$',
+    '^(?s:.)$',
+    String.raw`^(?m:^a$)$`,
+    '^(?m:[a-z]+)-[0-9]+$',
+  ])('does not enforce %s', (pattern) => {
+    expect(isEnforceablePattern(pattern)).toBe(false);
+  });
+
+  it('moves the pattern into the description', () => {
+    const pattern = '^(?s:a*)(?s:a*)b$';
+    const result = explainOutputSchema(op({ type: 'string', pattern }), '3.1');
+    expect(dataOf(result.outputSchema)).toEqual({
+      type: 'string',
+      description: `Pattern (not enforced): ${pattern}`,
+    });
+  });
+
+  it.each(['^(?:a|b)+$', '^(?<id>[a-z]+)-(?:[0-9]+)$', '[(?m:]x', String.raw`^\(?m:\)$`])(
+    'still enforces %s',
+    (pattern) => {
+      expect(isEnforceablePattern(pattern)).toBe(true);
+    },
+  );
 });
