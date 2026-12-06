@@ -346,6 +346,8 @@ image, so these rules apply:
   exclusively so that an existing name or link is never written through, and then renames it.
 - The image folder is separate from every upload folder, so a saved image cannot be sent
   upstream again through this server.
+- The server refuses `file` mode together with `--http-auth oauth`, on any bind address: a path
+  on this machine means nothing to a client on another one.
 
 ### Uploads
 
@@ -443,6 +445,8 @@ The other rules of HTTP mode:
   `Host` against DNS rebinding. `Host` must be exactly `127.0.0.1:<port>` or
   `localhost:<port>`, with the matching port. Any other value, `[::1]:<port>` included, gets
   `403`. A rebinding page always sends its own host name in `Host`, so the server rejects it.
+  Static mode is for clients on this machine. Do not put a reverse proxy or a tunnel in front
+  of it; for clients on other machines, use `--http-auth oauth`.
 - The transport speaks MCP revision `2026-07-28` and is stateless. The server handles every
   request on its own, with no `initialize` handshake and no session state; current clients send
   their context in a `_meta` envelope with each request. The SDK answers older (2025) clients in

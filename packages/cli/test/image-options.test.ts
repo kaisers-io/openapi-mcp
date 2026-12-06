@@ -45,7 +45,9 @@ describe('image options (#14)', () => {
   it('refuses file mode for clients on other machines (oauth mode)', async () => {
     await expect(
       resolveImageResponses({ ...base, mode: 'file', homeDir: homeOf(), remoteClients: true }),
-    ).rejects.toThrow('--image-responses file cannot be used with --http-auth oauth');
+    ).rejects.toThrow(
+      '--image-responses file cannot be used with --http-auth oauth; use --image-responses inline',
+    );
     await expect(
       resolveImageResponses({ ...base, mode: 'file', homeDir: homeOf(), remoteClients: false }),
     ).resolves.toMatchObject({ mode: 'file' });

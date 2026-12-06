@@ -50,7 +50,7 @@ export const uploadFolderPath = (input: UploadOptionsInput): string | undefined 
   }
   // A remote client could make this machine's files be sent
   if (input.remoteClients === true) {
-    throw usageError('--uploads cannot be used with --http-auth oauth');
+    throw usageError('--uploads cannot be used with --http-auth oauth; binary fields take base64');
   }
   if (input.homeDir === undefined || input.homeDir === '') {
     throw usageError('--uploads needs a home directory for its upload folder');

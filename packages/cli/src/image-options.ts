@@ -65,7 +65,9 @@ export const resolveImageResponses = async (
   }
   // A path on this machine means nothing to a client elsewhere
   if (input.remoteClients === true) {
-    throw usageError('--image-responses file cannot be used with --http-auth oauth');
+    throw usageError(
+      '--image-responses file cannot be used with --http-auth oauth; use --image-responses inline',
+    );
   }
   if (input.homeDir === undefined || input.homeDir === '') {
     throw usageError('--image-responses file needs a home directory for its image folder');

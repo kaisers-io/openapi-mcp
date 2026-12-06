@@ -37,7 +37,7 @@ describe('upload options (#29)', () => {
   it('refuses clients on other machines (oauth mode)', async () => {
     const input = { ...inputOf(homeOf()), remoteClients: true };
     await expect(resolveUploadOptions(input)).rejects.toThrow(
-      '--uploads cannot be used with --http-auth oauth',
+      '--uploads cannot be used with --http-auth oauth; binary fields take base64',
     );
   });
 

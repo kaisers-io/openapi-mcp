@@ -25,6 +25,10 @@ openapi-mcp serve --spec https://api.example.com/openapi.json \
 
 Clients send the token as `Authorization: Bearer <token>`. `--port` defaults to `3044`.
 
+Static mode is for clients on this machine. Do not put a reverse proxy or a tunnel in front of
+it: for clients on other machines, use `--http-auth oauth`, which refuses `--uploads` and
+`--image-responses file`.
+
 ## The token
 
 The token must be exactly 32 bytes from a cryptographically secure random source. The server

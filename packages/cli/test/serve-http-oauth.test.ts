@@ -234,11 +234,15 @@ describe('serve --http --http-auth oauth', () => {
   // OAuth mode serves remote clients even on the default loopback bind (a
   // reverse proxy on the same host), so neither folder may be offered there
   it.each<[string, readonly string[], string]>([
-    ['--uploads', ['--uploads'], '--uploads cannot be used with --http-auth oauth'],
+    [
+      '--uploads',
+      ['--uploads'],
+      '--uploads cannot be used with --http-auth oauth; binary fields take base64',
+    ],
     [
       '--image-responses file',
       ['--image-responses', 'file'],
-      '--image-responses file cannot be used with --http-auth oauth',
+      '--image-responses file cannot be used with --http-auth oauth; use --image-responses inline',
     ],
   ])('refuses %s in oauth mode on a loopback bind', async (_label, args, message) => {
     const serve = await spawnServe([
@@ -259,6 +263,30 @@ describe('serve --http --http-auth oauth', () => {
     expect(code).toBe(2);
     expect(serve.stderr()).toContain(message);
   });
+
+  // Static-token mode binds loopback only, for clients on this machine
+  it.each<[string, readonly string[]]>([
+    ['--uploads', ['--uploads']],
+    ['--image-responses file', ['--image-responses', 'file']],
+  ])(
+    'keeps %s in static-token mode',
+    async (_label, args) => {
+      const serve = await spawnServe([
+        '--base-url',
+        'http://127.0.0.1:1',
+        '--http',
+        '--port',
+        '4385',
+        '--http-token-env',
+        'MCP_TOKEN',
+        ...args,
+      ]);
+      await waitForListener(4385, '127.0.0.1:4385');
+      expect(serve.child.exitCode).toBeNull();
+      expect(serve.stderr()).not.toContain('cannot be used');
+    },
+    20_000,
+  );
 
   it('fails startup when the authorization server cannot be discovered', async () => {
     const serve = await spawnServe([
