@@ -17,8 +17,6 @@ type ImageResponseMode = (typeof IMAGE_RESPONSE_MODES)[number];
 
 export const DEFAULT_IMAGE_DIR_MAX_BYTES = '100MB';
 
-const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1']);
-
 export const parseImageResponseMode = (raw: string): ImageResponseMode => {
   const mode = IMAGE_RESPONSE_MODES.find((candidate) => candidate === raw);
   if (mode === undefined) {
@@ -50,8 +48,8 @@ export type ImageOptionsInput = {
   source: string;
   cwd: string;
   cacheKey?: string;
-  // The --http bind address, when serving over HTTP
-  httpHost?: string;
+  // OAuth mode over HTTP: its clients can be on other machines
+  remoteClients?: boolean;
 };
 
 export const resolveImageResponses = async (
@@ -66,8 +64,10 @@ export const resolveImageResponses = async (
     return { mode };
   }
   // A path on this machine means nothing to a client elsewhere
-  if (input.httpHost !== undefined && !LOOPBACK_ADDRESSES.has(input.httpHost)) {
-    throw usageError('--image-responses file cannot be used with a non-loopback --http-host');
+  if (input.remoteClients === true) {
+    throw usageError(
+      '--image-responses file cannot be used with --http-auth oauth; use --image-responses inline',
+    );
   }
   if (input.homeDir === undefined || input.homeDir === '') {
     throw usageError('--image-responses file needs a home directory for its image folder');

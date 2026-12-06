@@ -346,6 +346,8 @@ image, so these rules apply:
   exclusively so that an existing name or link is never written through, and then renames it.
 - The image folder is separate from every upload folder, so a saved image cannot be sent
   upstream again through this server.
+- The server refuses `file` mode together with `--http-auth oauth`, on any bind address: a path
+  on this machine means nothing to a client on another one.
 
 ### Uploads
 
@@ -386,8 +388,9 @@ anything in it:
 The server does not scan uploaded bytes for registered secrets. Keep only files meant to be
 sent in the folder.
 
-The server refuses `--uploads` together with a non-loopback `--http-host`, so a remote client
-cannot make it send this machine's files.
+The server refuses `--uploads` together with `--http-auth oauth`, so a remote client cannot make
+it send this machine's files. OAuth mode serves clients on other machines whatever the bind
+address: a reverse proxy on the same host reaches a loopback listener too.
 
 ### Failed writes and retries
 
@@ -442,6 +445,8 @@ The other rules of HTTP mode:
   `Host` against DNS rebinding. `Host` must be exactly `127.0.0.1:<port>` or
   `localhost:<port>`, with the matching port. Any other value, `[::1]:<port>` included, gets
   `403`. A rebinding page always sends its own host name in `Host`, so the server rejects it.
+  Static mode is for clients on this machine. Do not put a reverse proxy or a tunnel in front
+  of it; for clients on other machines, use `--http-auth oauth`.
 - The transport speaks MCP revision `2026-07-28` and is stateless. The server handles every
   request on its own, with no `initialize` handshake and no session state; current clients send
   their context in a `_meta` envelope with each request. The SDK answers older (2025) clients in
@@ -566,8 +571,8 @@ the startup.
   not give each user their own authorization at the upstream API. Every authenticated caller
   acts with your single upstream identity (`--header-env` or `--upstream-oauth-*`), so
   `--oauth-required-scope` is the only per-user control. Without it, any token the issuer
-  mints for `--oauth-audience` grants access to every tool. On a non-loopback `--http-host`
-  the server says so in a startup warning.
+  mints for `--oauth-audience` grants access to every tool. The server says so in a startup
+  warning, on every bind address.
 - **No sessions to take over.** The transport is stateless. The server issues no
   `Mcp-Session-Id` and keeps no state between requests, so one caller cannot use another
   caller's session. The server authenticates every request on its own.

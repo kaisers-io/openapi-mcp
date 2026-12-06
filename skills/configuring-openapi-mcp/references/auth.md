@@ -146,5 +146,5 @@ binds `127.0.0.1` only. Every other HTTP flag needs `--http`. A shared, non-loop
 `--http-auth oauth` with `--oauth-issuer`, an `https` `--oauth-audience` and an IP address in
 `--http-host`. Without `--oauth-required-scope`, every token the issuer grants for that audience
 reaches every tool, and the start warns. `--uploads` and `--image-responses file` are refused
-on a non-loopback host. Details:
+with `--http-auth oauth` on any bind address. Details:
 [docs/http.md](https://github.com/kaisers-io/openapi-mcp/blob/main/docs/http.md).

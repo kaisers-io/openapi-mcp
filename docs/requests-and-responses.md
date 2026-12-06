@@ -294,8 +294,8 @@ For a declared image type, the file's first bytes must show that type. An octet-
 takes any file.
 
 A refused upload is a tool error, and the server sends nothing. You cannot combine
-`--uploads` with a non-loopback `--http-host`, because a remote client could then make the
-server send this machine's files.
+`--uploads` with `--http-auth oauth`, on any bind address, because a remote client could then
+make the server send this machine's files.
 
 ## Responses
 
@@ -511,8 +511,8 @@ because some hosts drop the image when it is present.
 - When the folder holds more than `--image-dir-max-bytes` (default `100MB`, at least the 5 MiB
   of one image), the server deletes its own oldest images until the folder fits. It never
   deletes the image it just saved, and never touches files it did not create.
-- You cannot combine `file` mode with a non-loopback `--http-host`, because the path means
-  nothing to a client on another machine.
+- You cannot combine `file` mode with `--http-auth oauth`, on any bind address, because the
+  path means nothing to a client on another machine.
 
 A host that cannot open local files (a desktop app without file access, or a remote HTTP
 client) needs `inline`. Hosts with file tools, such as coding agents, can use `file`. Some of
