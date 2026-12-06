@@ -52,15 +52,11 @@ export type FilterDecision = {
 // The omitted operations a pattern can name, by operationId and tags. Only
 // an upper-case method was ever one a `METHOD /path` pattern can name (an
 // OpenAPI 3.2 `link` key is not `LINK`), so any other keeps no method: it
-// matches no such pattern and declares none. A webhook is no operation of a
-// path: its marker `*` declares no method either.
+// matches no such pattern and declares none.
 export const omittedTargets = (omitted: readonly OmittedOperation[]): FilterTarget[] =>
   omitted.map((omission): FilterTarget => {
     const { path, operationId, toolName, tags = [] } = omission;
-    const method =
-      path.startsWith('/') && omission.method === omission.method.toUpperCase()
-        ? omission.method
-        : '';
+    const method = omission.method === omission.method.toUpperCase() ? omission.method : '';
     return {
       method,
       path,

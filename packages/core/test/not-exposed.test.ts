@@ -222,32 +222,88 @@ describe('an omitted method that is not upper case', () => {
   });
 });
 
-// A webhook is omitted, but it is no operation of a path and declares no
-// method: `method:*` stays a usage error for every pattern flag
-describe('a webhook of the spec', () => {
-  const document = {
-    openapi: '3.1.0',
+// `*` in a method is never a wildcard, and no spec makes it one: a webhook,
+// an additionalOperations key `*`, exposed or omitted, changes nothing
+describe('a wildcard in the method of a pattern', () => {
+  const base = (openapi: string, extra: Record<string, unknown>) => ({
+    openapi,
     info: { title: 'Shop', version: '1' },
     paths: {
       '/orders': {
         get: { operationId: 'listOrders', responses: ok },
         delete: { operationId: 'deleteOrders', responses: ok },
       },
+      ...extra,
     },
-    webhooks: { orderCreated: { post: { responses: ok } } },
-  };
+  });
+  const specs = [
+    { ...base('3.1.0', {}), webhooks: { orderCreated: { post: { responses: ok } } } },
+    base('3.2.0', { '/any': { additionalOperations: { '*': { responses: ok } } } }),
+    base('3.2.0', {
+      '/other': {
+        servers: [{ url: 'https://other.example.com' }],
+        additionalOperations: { 'DEL*': { responses: ok } },
+      },
+    }),
+  ];
 
-  it('declares no method for any pattern flag', () => {
-    const spec = normalizeSpec(document, '3.1');
+  it('is refused for every spec and every pattern flag', () => {
+    const refusal = (selector: string): string =>
+      `a "${selector}:" filter pattern takes one method and no wildcard; write "path:/**" for every operation, or one pattern per method, such as "method:delete"`;
+    const cases = [
+      ['method:*', refusal('method')],
+      ['route:* /**', refusal('route')],
+      ['method:DEL*', refusal('method')],
+      ['route:del* /orders', refusal('route')],
+    ] as const;
+    for (const document of specs) {
+      const version = document.openapi === '3.1.0' ? '3.1' : '3.2';
+      const spec = normalizeSpec(document, version);
+      const named = assignToolNames(spec.operations);
+      const tools = buildTools(named, { reservedHeaders: new Set(), openapiVersion: version });
+      for (const [raw, message] of cases) {
+        expect(() =>
+          applyFilters(named, patterns('path:/**'), patterns(raw), undefined, spec.omitted),
+        ).toThrow(message);
+        expect(() => selectUnsupportedParameterOptIn(named, patterns(raw), spec)).toThrow(message);
+        expect(() => applyOutputSchemaOptOut(tools.tools, patterns(raw), spec)).toThrow(message);
+      }
+      // The working form still denies every DELETE
+      const filtered = applyFilters(
+        named,
+        patterns('path:/**'),
+        patterns('method:delete'),
+        undefined,
+        spec.omitted,
+      );
+      expect(filtered.exposed.map((entry) => entry.operation.method)).not.toContain('delete');
+    }
+  });
+
+  // Control: a method the spec declares without a wildcard stays selectable
+  it('leaves a declared method without a wildcard selectable', () => {
+    const spec = normalizeSpec(
+      base('3.2.0', {
+        '/lookup': {
+          additionalOperations: { SEARCH: { operationId: 'searchItems', responses: ok } },
+        },
+      }),
+      '3.2',
+    );
     const named = assignToolNames(spec.operations);
-    const message = 'names *, which is not a standard method and no operation in the spec declares';
-    for (const raw of ['method:*', 'route:* /**']) {
-      expect(() =>
-        applyFilters(named, patterns('path:/**'), patterns(raw), undefined, spec.omitted),
-      ).toThrow(message);
-      expect(() => selectUnsupportedParameterOptIn(named, patterns(raw), spec)).toThrow(message);
-      const tools = buildTools(named, { reservedHeaders: new Set(), openapiVersion: '3.1' });
-      expect(() => applyOutputSchemaOptOut(tools.tools, patterns(raw), spec)).toThrow(message);
+    for (const raw of ['method:SEARCH', 'route:search /lookup']) {
+      const filtered = applyFilters(
+        named,
+        patterns('path:/**'),
+        patterns(raw),
+        undefined,
+        spec.omitted,
+      );
+      expect(filtered.exposed.map((entry) => entry.toolName)).toEqual([
+        'listOrders',
+        'deleteOrders',
+      ]);
+      expect(filtered.deadPatterns).toEqual([]);
     }
   });
 });
