@@ -326,6 +326,38 @@ describe('client-credentials token source — response validation', () => {
     });
     expect(calls).toHaveLength(1);
   });
+
+  // 303 too: pinnedRequest follows a 303 after a write as a GET, which must
+  // not apply to the token request (same origin or not).
+  it.each([301, 302, 303, 307, 308])(
+    'never follows a %i from the token endpoint, nor accepts a token from its target',
+    async (status) => {
+      for (const location of ['/oauth/elsewhere', 'https://other.example.test/t']) {
+        const { source, calls } = harness((_call, index) =>
+          index === 0
+            ? new Response(null, { status, headers: { location } })
+            : tokenResponse('access-token-from-redirect-target'),
+        );
+        expect(await source.getToken()).toEqual({
+          error:
+            'could not obtain an OAuth2 access token: the token endpoint redirected, which is never followed',
+        });
+        expect(calls.map((call) => call.url)).toEqual([TOKEN_URL]);
+      }
+    },
+  );
+
+  it('refuses a 303 to an address the egress policy refuses, without requesting it', async () => {
+    const { source, calls } = harness(
+      () =>
+        new Response(null, { status: 303, headers: { location: 'http://169.254.169.254/token' } }),
+    );
+    expect(await source.getToken()).toEqual({
+      error:
+        'could not obtain an OAuth2 access token: the token endpoint address is not allowed by the egress policy',
+    });
+    expect(calls.map((call) => call.url)).toEqual([TOKEN_URL]);
+  });
 });
 
 describe('client-credentials token source — egress policy', () => {

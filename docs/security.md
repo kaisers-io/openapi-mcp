@@ -223,6 +223,8 @@ checks:
     The server never uses a token it could not register.
   - The server fetches at most one replacement token per 30 seconds after a `401`, so an
     upstream that keeps answering `401` cannot flood the authorization server or the registry.
+  - The server never follows a redirect from the token endpoint, a `303` included. It takes
+    the token only from the token URL's own answer and sends no request to a redirect target.
   - The server never repeats a token endpoint's error body. It reports only the HTTP status
     and, if it is one of the codes RFC 6749 registers, the `error` code.
 - No tool shows the environment, the configuration or a debug view of a request. Nothing

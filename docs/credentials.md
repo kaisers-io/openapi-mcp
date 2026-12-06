@@ -330,7 +330,10 @@ The server sends the client secret to the token URL, so it is strict about which
   answer must be loopback too. It must not contain a user name, password or fragment.
 - The token request goes through the same egress policy as API requests. Cloud-metadata
   addresses are always refused, private and loopback addresses need `--allow-private-network`,
-  and DNS answers are pinned. The server never follows a redirect from the token endpoint.
+  and DNS answers are pinned. The server never follows a redirect from the token endpoint, a
+  `303` included: a redirect (`301`, `302`, `303`, `307` or `308`) fails the token request with
+  `the token endpoint redirected, which is never followed`, or with the egress message when the
+  `Location` is an address the policy refuses.
 
 ### Client authentication and scopes
 

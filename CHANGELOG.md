@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a cached spec that holds it needs `cache clear`. A shorter part causes a warning that names the
   header. With a spec credential set, a parse error leaves out the spec text, and an error that
   would still show a part of 8 or more characters has it redacted or is withheld.
+- **The OAuth2 token request never follows a redirect, a `303` included.** A redirect (`301`,
+  `302`, `303`, `307` or `308`) from the token endpoint fails the token request with `the token
+  endpoint redirected, which is never followed`, as the documentation says. If you see this
+  error, set `--upstream-oauth-token-url` to the URL that answers the token request itself.
 
 ### Changed
 
