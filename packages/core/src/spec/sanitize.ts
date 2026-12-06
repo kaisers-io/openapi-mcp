@@ -37,7 +37,16 @@ export const hasControlOrBidi = (value: unknown): boolean => {
 };
 
 // All ECMAScript line terminators plus tab collapse to a single space
-const WHITESPACE_RUN_RE = /[\t\r\n\u2028\u2029]+/gu;
+const COLLAPSED_WHITESPACE = String.raw`\t\r\n\u2028\u2029`;
+const WHITESPACE_RUN_RE = new RegExp(`[${COLLAPSED_WHITESPACE}]+`, 'gu');
+
+// Whether sanitizeSpecText changes a text (other than trimming its ends):
+// whitespace it collapses, or a character it removes. Non-global, so .test()
+// keeps no lastIndex between calls.
+export const CHANGED_BY_SANITIZING_RE = new RegExp(
+  `[${COLLAPSED_WHITESPACE}${CONTROL_AND_BIDI}${INVISIBLE_FORMAT}]`,
+  'u',
+);
 
 // Line terminators that must survive as structure in multi-line display output
 const LINE_BREAK_RE = /\r\n|\r|\u2028|\u2029/gu;
@@ -79,7 +88,11 @@ export const sanitizeSpecText = (raw: string, maxLength: number): string => {
 const MARKDOWN_LINK_RE = /(?<!\\)!?\[(?<text>[^[\]\n]{0,256})\]\([^()\s]{0,2048}\)/gu;
 
 export const stripMarkdownLinks = (text: string): string =>
-  text.includes('`') || text.includes('~~~') ? text : text.replaceAll(MARKDOWN_LINK_RE, '$<text>');
+  text.includes('`') || text.includes('~~~') ? text : stripEveryMarkdownLink(text);
+
+// Every link, code or not: for a check that must see each text a link can leave
+export const stripEveryMarkdownLink = (text: string): string =>
+  text.replaceAll(MARKDOWN_LINK_RE, '$<text>');
 
 // Line-preserving variant for human display surfaces. Multi-line error messages
 // (Ajv validation output, stack traces) lose their structure under

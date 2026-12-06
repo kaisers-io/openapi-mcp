@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { validationError } from './errors.ts';
 import { derivedSecretsOf, MIN_VARIANT_LENGTH } from './redact-credentials.ts';
-import { createMatcher, replaceSpans } from './redact-match.ts';
+import { createMatcher, longDigitValuesOf, replaceSpans } from './redact-match.ts';
 import type { Span } from './redact-match.ts';
 
 const MAX_SECRETS = 64; // Bound construction cost
@@ -9,7 +9,6 @@ const MAX_SECRETS = 64; // Bound construction cost
 export const MAX_REDACTED_SECRETS = MAX_SECRETS;
 const MAX_SECRET_LENGTH = 8192; // Bound per-needle scan cost
 const REDACTED = '[redacted]';
-const LONG_DIGITS_RE = /^\d{16,}$/u;
 
 // The JSON-string-escaped forms of a secret (issue #46). For a short secret
 // they are needles only when they differ from the raw value: then they
@@ -36,7 +35,7 @@ const jsonVariantsOf = (secret: string): string[] => {
 // to the ENCODED secret, not built from it). Callers dedupe through a Set,
 // so a secret with no special characters costs no extra needles for the
 // forms that collapse to the raw value.
-const variantsOf = (secret: string): string[] => {
+export const variantsOf = (secret: string): string[] => {
   if (secret.length < MIN_VARIANT_LENGTH) {
     return [secret, ...jsonVariantsOf(secret)];
   }
@@ -137,7 +136,7 @@ export const createRedactor = (rawSecrets: readonly string[]): RuntimeRedactor =
       ...staticNeedles,
       ...[...runtime.values()].flatMap((entry) => entry.needles),
     ]);
-    longDigitValues = new Set([...needles].filter((text) => LONG_DIGITS_RE.test(text)).map(Number));
+    longDigitValues = longDigitValuesOf(needles);
     return createMatcher([...needles].toSorted((first, second) => second.length - first.length));
   };
   let findSpans = build();

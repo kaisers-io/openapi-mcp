@@ -22,6 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name with a longer password stays an identifier. A user name redacted this way is removed
   wherever it appears in output. With an empty password, a user name that is part of
   `[redacted]` (such as `red`) stops the server at startup with `too trivial to redact safely`.
+- **A spec that holds its own spec credential is never cached, listed or served.** This applies
+  to the value sent with `--spec-header-env` or `--spec-basic-auth-env` and to the parts the
+  redactor derives from it, each of 16 or more characters, in the forms the redaction of results
+  covers. The start fails with `the spec contains the credential sent with --spec-header-env or
+  --spec-basic-auth-env`; a refresh that brings such a spec keeps the accepted spec serving, and
+  a cached spec that holds it needs `cache clear`. A shorter part causes a warning that names the
+  header. With a spec credential set, a parse error leaves out the spec text, and an error that
+  would still show a part of 8 or more characters has it redacted or is withheld.
 
 ### Changed
 

@@ -27,6 +27,14 @@ value: no cleartext `http` to a host that isn't loopback, and a cache key unique
 The encoded header, the decoded `user:password` and the password are redacted, as with
 `--basic-auth-env`. The user name alone follows the `--basic-auth-env` rule below.
 
+A spec whose text holds the spec credential, or a part of it with 16 or more characters, is
+never cached, listed or served. The start fails with `the spec contains the credential sent
+with --spec-header-env or --spec-basic-auth-env`, or, when a cached spec exists, the refresh
+fails and the cached spec keeps serving. The API owner has to serve a spec without the
+credential. A header that is no secret, such as an API version, counts too: leave it out of the
+spec fetch if the spec host does not need it. A shorter part only causes a warning that names
+the header. See [security.md](security.md#credential-hygiene).
+
 An authenticated spec also needs `--cache-key` or `--trust-spec-updates`. See
 [Spec updates and the cache](spec-updates.md#the-cache-key-rule).
 

@@ -34,6 +34,7 @@ The new version stops with an error that names the replacement. Apply it.
 
 | Version | Old | New |
 |---|---|---|
+| Unreleased | a spec fetched with `--spec-header-env` or `--spec-basic-auth-env` whose text holds that credential, or a part of it with 16 or more characters; the start fails with `the spec contains the credential sent with --spec-header-env or --spec-basic-auth-env` | the API owner serves a spec without the credential; a header that is no secret (an API version) can be left out of the spec fetch if the host does not need it; then `cache clear --spec <url> --cache-key <name>` if a cached copy holds it |
 | 0.8.2 | a credential (`--header-env`, `--basic-auth-env`, `--spec-header-env`, the OAuth2 access token) over `http://` to `localhost` or `*.localhost` that resolves to an address that is not loopback; calls fail with `not allowed by the egress policy`, a spec fetch with `resolves to the non-loopback address` | make the name resolve to `127.0.0.1` or `::1`, or use `https://`; `--allow-insecure-http` only if the user agrees |
 | 0.8.2 | an `http://localhost` `--upstream-oauth-token-url`, or an `http://localhost` `--oauth-issuer`, where `localhost` resolves to an address that is not loopback | make `localhost` resolve to `127.0.0.1` or `::1`, or use `https://`; no flag overrides this |
 | 0.8.1 | a spec URL with `--upstream-oauth-*` and no `--base-url` (also with `--upstream-oauth-token-url`) | add `--base-url <API base URL>`; take it from the spec's `servers` and ask the user to confirm it |
