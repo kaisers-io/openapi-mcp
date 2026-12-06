@@ -58,6 +58,53 @@ describe('parseSpecText — YAML', () => {
     expect(() => parseSpecText('a: 1\na: 2\n')).toThrow(/unique/iu);
   });
 
+  it('rejects duplicate keys in flow mappings and nested mappings, with the position', () => {
+    expect(() => parseSpecText('{a: 1, a: 2}')).toThrow(/neither valid JSON .*unique/su);
+    expect(() => parseSpecText('paths:\n  /pets: {}\n  /pets: {}\n')).toThrow(
+      /Map keys must be unique at line 3, column 3/u,
+    );
+  });
+
+  it('rejects keys that become the same property, such as 200 and "200"', () => {
+    expect(() => parseSpecText('responses:\n  200: a\n  "200": b\n')).toThrow(/unique/u);
+    expect(() => parseSpecText('~: a\n"": b\n')).toThrow(/unique/u);
+  });
+
+  it('rejects mapping keys that are not scalars', () => {
+    expect(() => parseSpecText('? [a]\n: 1\n')).toThrow(/keys must be scalars/u);
+    expect(() => parseSpecText('&k a: 1\n*k : 2\n')).toThrow(/keys must be scalars/u);
+  });
+
+  it('names the key error by code and position only when the source is left out', () => {
+    const noSource = { withSource: false };
+    expect(() => parseSpecText('paths:\n  /pets: {}\n  /pets: {}\n', noSource)).toThrow(
+      /^spec is not valid YAML: DUPLICATE_KEY at line 3, column 3$/u,
+    );
+    expect(() => parseSpecText('{a: 1, a: 2}', noSource)).toThrow(
+      /^spec is neither valid JSON nor valid YAML \(DUPLICATE_KEY at line 1, column 8\)$/u,
+    );
+    expect(() => parseSpecText('? [secret-value]\n: 1\n', noSource)).toThrow(
+      /^spec is not valid YAML: NON_STRING_KEY at line 1, column 3$/u,
+    );
+  });
+
+  it('rejects the YAML 1.1 tags as unresolved, and keeps a plain << as a key', () => {
+    for (const tag of ['!!omap []', '!!set {}', '!!pairs []', '!!binary ""', '!!timestamp ""']) {
+      expect(() => parseSpecText(`x: ${tag}\n`)).toThrow(/Unresolved tag/u);
+    }
+    expect(() => parseSpecText('x:\n  !!merge <<: {a: 1}\n')).toThrow(/Unresolved tag/u);
+    expect(parseSpecText('x:\n  <<: {a: 1}\n')).toEqual({ x: { '<<': { a: 1 } } });
+  });
+
+  it('checks a mapping with many keys in linear time', { timeout: 60_000 }, () => {
+    const keys = Array.from({ length: 40_000 }, (_, index) => `  k${index}: 0\n`).join('');
+    const started = performance.now();
+    const parsed = parseSpecText(`openapi: 3.1.0\nx-big:\n${keys}`);
+    expect(performance.now() - started).toBeLessThan(10_000);
+    expect(Object.keys(parsed['x-big'] as object)).toHaveLength(40_000);
+    expect(() => parseSpecText(`x-big:\n${keys}  k0: 1\n`)).toThrow(/unique/u);
+  });
+
   it('rejects unresolved tags fail-closed', () => {
     expect(() => parseSpecText('a: !!js/function "x"\n')).toThrow(OpenapiMcpError);
   });
