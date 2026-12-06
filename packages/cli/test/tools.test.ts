@@ -826,6 +826,48 @@ describe('tools command — cache and ttl', () => {
     expect([...lines, ...errLines].join('\n')).not.toContain(token);
   });
 
+  it.each([
+    ['tools', ['tools']],
+    ['tools --json', ['--json', 'tools']],
+    ['check', ['check']],
+    ['check --json', ['--json', 'check']],
+  ])('%s: a spec error never quotes the --spec-header-env value', async (_name, command) => {
+    const token = 'shop-spec-key-4f7d2a9c1e';
+    const specText = JSON.stringify({
+      openapi: '3.1.0',
+      info: { title: 'Remote', version: '1.0.0' },
+      paths: {
+        '/things': {
+          get: {
+            operationId: 'listThings',
+            parameters: [{ $ref: `#/components/parameters/${token}` }],
+            responses: { '200': { description: 'ok' } },
+          },
+        },
+      },
+    });
+    const fetcher = (() =>
+      Promise.resolve(new Response(specText))) as unknown as CliContext['fetcher'];
+    const { lines, errLines, ctx } = fileCtx({
+      fetcher,
+      env: { SPEC_TOKEN: `Bearer ${token}` },
+    });
+    const code = await run(ctx, [
+      'node',
+      'openapi-mcp',
+      ...command,
+      '--spec',
+      'https://api.example.com/openapi.json',
+      '--spec-header-env',
+      'Authorization=SPEC_TOKEN',
+      '--trust-spec-updates',
+    ]);
+    expect(code).toBe(EXIT.VALIDATION);
+    const output = [...lines, ...errLines].join('\n');
+    expect(output).toContain('--spec-header-env or --spec-basic-auth-env');
+    expect(output).not.toContain(token);
+  });
+
   // --allow-private-network threads through parseSpecPipelineArgs into the
   // pipeline options exactly like the other nine flags, but nothing in this
   // file exercised it before the tools.ts -> spec-options.ts extraction — a

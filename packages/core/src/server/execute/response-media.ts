@@ -30,7 +30,7 @@ const HEX4_RE = /^[0-9a-fA-F]{4}$/u;
 // as its two units, which then form the pair. A loop over indexOf, because a
 // replace callback per escape took three times as long on a 1 MiB body
 // dense with escapes. `undefined` when the text has no escape.
-const decodeJsonEscapes = (text: string): string | undefined => {
+export const decodeJsonEscapes = (text: string): string | undefined => {
   const parts: string[] = [];
   let copied = 0;
   for (let at = text.indexOf('\\'); at !== -1; at = text.indexOf('\\', at + 1)) {

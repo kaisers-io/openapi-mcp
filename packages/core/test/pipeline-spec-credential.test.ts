@@ -5,7 +5,7 @@ import { memoryCacheFs } from './helpers/cache-fs.ts';
 import type { MemoryCacheFs } from './helpers/cache-fs.ts';
 
 // A spec host can put the credential it was fetched with into the spec text.
-// Such a spec is never cached, listed or served (docs/security.md, "Secrets").
+// Such a spec is never cached, listed or served (docs/security.md, "Credential hygiene").
 type SpecFetcher = SpecPipelineDeps['fetcher'];
 
 const TOKEN = 'shop-spec-key-4f7d2a9c1e';
@@ -69,6 +69,12 @@ const rejection = async (run: Promise<unknown>): Promise<Error> => {
     return error as Error;
   }
   throw new Error('the run did not fail');
+};
+
+// The error of a first run that fetches `body`
+const failure = (body: string, value?: string): Promise<Error> => {
+  const fetched = deps(memoryCacheFs(), sequenceFetcher([body]));
+  return rejection(runSpecPipeline(specUrl, opts(value === undefined ? {} : { value }), fetched));
 };
 
 describe('a spec that holds the spec credential', () => {
@@ -139,5 +145,117 @@ describe('a spec that holds the spec credential', () => {
     const fetcher = sequenceFetcher([spec('Send the Authorization header.')]);
     const result = await runSpecPipeline(specUrl, opts(), deps(memoryCacheFs(), fetcher));
     expect(result.namedOperations.map((named) => named.toolName)).toEqual(['listOrders']);
+  });
+
+  it.each([
+    ['an invisible character inside it', `Example: shop-spec-​key-4f7d2a9c1e`],
+    ['an escaped invisible character inside it', String.raw`Example: shop-spec-​key-4f7d2a9c1e`],
+    [
+      'a markdown link around a part of it',
+      'Example: shop-[spec](https://docs.example.com)-key-4f7d2a9c1e',
+    ],
+  ])('is refused with %s', async (_name, description) => {
+    const fs = memoryCacheFs();
+    const fetcher = sequenceFetcher([spec(description)]);
+    const error = await rejection(runSpecPipeline(specUrl, opts(), deps(fs, fetcher)));
+    expect(error).toMatchObject({ code: 'validation' });
+    expect(error.message).toContain('--spec-header-env or --spec-basic-auth-env');
+    expect(cacheHolds(fs, 'listOrders')).toBe(false);
+  });
+
+  it.each([
+    ['a $ref that does not resolve', { $ref: `#/components/parameters/${TOKEN}` }],
+    ['an invalid openapi version', TOKEN],
+  ])('is refused before %s can quote it', async (_name, value) => {
+    const document =
+      typeof value === 'string'
+        ? { openapi: value, info: { title: 'Shop', version: '1' }, paths: {} }
+        : JSON.parse(
+            spec('Lists orders.').replace(
+              '"description":"Lists orders."',
+              `"parameters":[${JSON.stringify(value)}]`,
+            ),
+          );
+    const error = await failure(JSON.stringify(document));
+    expect(error.message).toContain('--spec-header-env or --spec-basic-auth-env');
+    expect(JSON.stringify(error)).not.toContain(TOKEN);
+  });
+
+  it('is refused before a YAML parse error can quote it', async () => {
+    const yaml = `openapi: 3.1.0\ninfo: {title: Shop, version: '1'}\npaths: [${TOKEN}\n`;
+    const error = await failure(yaml);
+    expect(error.message).toContain('--spec-header-env or --spec-basic-auth-env');
+    expect(error.message).not.toContain(TOKEN);
+  });
+
+  it('is refused when a YAML escape spells it', async () => {
+    const hex = (char: string): string => char.codePointAt(0)!.toString(16);
+    const escaped = [...TOKEN].map((char) => `\\x${hex(char)}`).join('');
+    const yaml = `openapi: 3.1.0\ninfo: {title: Shop, version: '1'}\npaths:\n  /orders:\n    get:\n      operationId: listOrders\n      summary: "${escaped}"\n      responses: {'200': {description: ok}}\n`;
+    const error = await failure(yaml);
+    expect(error.message).toContain('--spec-header-env or --spec-basic-auth-env');
+  });
+});
+
+describe('a spec that holds a short spec credential', () => {
+  it(`is served with a warning when the part is shorter than 16 characters`, async () => {
+    // The token after the scheme is 15 characters
+    const value = 'Bearer shop-key-4f7d2a';
+    const fs = memoryCacheFs();
+    const fetcher = sequenceFetcher([spec('Use shop-key-4f7d2a here.')]);
+    const result = await runSpecPipeline(specUrl, opts({ value }), deps(fs, fetcher));
+    expect(result.namedOperations.map((named) => named.toolName)).toEqual(['listOrders']);
+    const warning = result.warnings.find((text) => text.includes('header "Authorization"'));
+    expect(warning).toContain('shorter than 16 characters');
+    expect(warning).not.toContain('shop-key-4f7d2a');
+  });
+
+  it('is refused at 16 characters', async () => {
+    // 16 characters after the scheme
+    const error = await failure(spec('Use shop-key-4f7d2a9 here.'), 'Bearer shop-key-4f7d2a9');
+    expect(error.message).toContain('header "Authorization"');
+  });
+
+  it('gives no warning when the spec does not hold it', async () => {
+    const fetcher = sequenceFetcher([spec('Lists orders.')]);
+    const result = await runSpecPipeline(
+      specUrl,
+      opts({ value: 'Bearer short-key' }),
+      deps(memoryCacheFs(), fetcher),
+    );
+    expect(result.warnings.join('\n')).not.toContain('header "Authorization"');
+  });
+
+  it('is redacted from an error that quotes it', async () => {
+    // 12 characters: not refused, but a secret
+    const password = 'orders-pass1';
+    const basic = `Basic ${Buffer.from(`shop-user:${password}`).toString('base64')}`;
+    const broken = spec('Lists orders.').replace(
+      '"description":"Lists orders."',
+      `"parameters":[{"$ref":"#/components/parameters/${password}"}]`,
+    );
+    const error = await failure(broken, basic);
+    expect(error.message).toContain('[redacted]');
+    expect(error.message).not.toContain(password);
+  });
+
+  it('is redacted from the warning of a failed refresh', async () => {
+    const password = 'orders-pass1';
+    const basic = `Basic ${Buffer.from(`shop-user:${password}`).toString('base64')}`;
+    const broken = spec('Lists orders.').replace(
+      '"description":"Lists orders."',
+      `"parameters":[{"$ref":"#/components/parameters/${password}"}]`,
+    );
+    const fs = memoryCacheFs();
+    const fetcher = sequenceFetcher([spec('Lists orders.'), broken]);
+    await runSpecPipeline(specUrl, opts({ value: basic }), deps(fs, fetcher));
+    const later = await runSpecPipeline(
+      specUrl,
+      opts({ value: basic, nowMs: 10_000_000 }),
+      deps(fs, fetcher),
+    );
+    expect(later.cacheStatus).toBe('stale');
+    expect(later.warnings.join('\n')).toContain('[redacted]');
+    expect(later.warnings.join('\n')).not.toContain(password);
   });
 });

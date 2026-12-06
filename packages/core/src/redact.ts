@@ -36,7 +36,7 @@ const jsonVariantsOf = (secret: string): string[] => {
 // to the ENCODED secret, not built from it). Callers dedupe through a Set,
 // so a secret with no special characters costs no extra needles for the
 // forms that collapse to the raw value.
-const variantsOf = (secret: string): string[] => {
+export const variantsOf = (secret: string): string[] => {
   if (secret.length < MIN_VARIANT_LENGTH) {
     return [secret, ...jsonVariantsOf(secret)];
   }

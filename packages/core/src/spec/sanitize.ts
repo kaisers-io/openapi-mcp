@@ -14,6 +14,10 @@ const INVISIBLE_FORMAT = String.raw`\u200B\u2060-\u2064\u206A-\u206F\uFEFF\u{E00
 
 const CONTROL_AND_BIDI_RE = new RegExp(`[${CONTROL_AND_BIDI}${INVISIBLE_FORMAT}]`, 'gu');
 
+// Whether sanitizing removes anything from a text but whitespace. Non-global,
+// like the one below, so .test() keeps no lastIndex between calls.
+export const HAS_STRIPPED_RE = new RegExp(`[${CONTROL_AND_BIDI}${INVISIBLE_FORMAT}]`, 'u');
+
 // Non-global, so .test() keeps no lastIndex between calls
 const HAS_CONTROL_OR_BIDI_RE = new RegExp(`[${CONTROL_AND_BIDI}]`, 'u');
 
@@ -79,7 +83,11 @@ export const sanitizeSpecText = (raw: string, maxLength: number): string => {
 const MARKDOWN_LINK_RE = /(?<!\\)!?\[(?<text>[^[\]\n]{0,256})\]\([^()\s]{0,2048}\)/gu;
 
 export const stripMarkdownLinks = (text: string): string =>
-  text.includes('`') || text.includes('~~~') ? text : text.replaceAll(MARKDOWN_LINK_RE, '$<text>');
+  text.includes('`') || text.includes('~~~') ? text : stripEveryMarkdownLink(text);
+
+// Every link, code or not: for a check that must see each text a link can leave
+export const stripEveryMarkdownLink = (text: string): string =>
+  text.replaceAll(MARKDOWN_LINK_RE, '$<text>');
 
 // Line-preserving variant for human display surfaces. Multi-line error messages
 // (Ajv validation output, stack traces) lose their structure under

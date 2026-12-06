@@ -41,7 +41,11 @@ import type { NormalizedSpec, OmittedOperation, OperationRecord } from './normal
 import { parseSpecText } from './parse.ts';
 import { operationKeysOf, pendingCandidateKeys, withholdRemoved } from './pending-candidate.ts';
 import { serverUrlRejectedWarning } from './server-url.ts';
-import { refuseSpecCredential } from './spec-credential.ts';
+import {
+  checkSpecCredential,
+  checkSpecCredentialText,
+  redactSpecCredential,
+} from './spec-credential.ts';
 import { validateSpecDocument } from './validate.ts';
 import type { OpenapiVersion } from './validate.ts';
 
@@ -169,17 +173,27 @@ const enforceOperationBudget = (spec: NormalizedSpec): void => {
 // credential, can never reach the disk. The
 // validated document itself is what gets cached: it is the
 // source's own size, where its dereferenced form was 15-30x larger.
+// The spec credential is checked on the text before anything parses it, so a
+// parse error cannot quote it, and on the parsed document before validation,
+// so no validation or $ref error can (what JSON and YAML escapes spell is only
+// readable there). Errors still pass the redactor on the way out.
 const processSpecText = async (
   text: string,
   specHeaders: readonly ResolvedHeader[],
+  warnings: string[],
 ): Promise<ProcessedSpec> => {
-  const parsed = parseSpecText(text);
-  const validated = await validateSpecDocument(parsed);
-  checkRefs(validated.document);
-  refuseSpecCredential(validated.document, specHeaders);
-  const spec = normalizeSpec(validated.document, validated.version);
-  enforceOperationBudget(spec);
-  return { spec, document: validated.document };
+  try {
+    checkSpecCredentialText(text, specHeaders);
+    const parsed = parseSpecText(text);
+    checkSpecCredential(parsed, specHeaders, warnings);
+    const validated = await validateSpecDocument(parsed);
+    checkRefs(validated.document);
+    const spec = normalizeSpec(validated.document, validated.version);
+    enforceOperationBudget(spec);
+    return { spec, document: validated.document };
+  } catch (error) {
+    throw redactSpecCredential(error, specHeaders);
+  }
 };
 
 // A cached document is already parsed, so this path skips that. It also does
@@ -198,8 +212,9 @@ const processCachedDocument = (
   document: Record<string, unknown>,
   openapiVersion: OpenapiVersion,
   specHeaders: readonly ResolvedHeader[],
+  warnings: string[],
 ): ProcessedSpec => {
-  refuseSpecCredential(document, specHeaders);
+  checkSpecCredential(document, specHeaders, warnings);
   const spec = normalizeSpec(document, openapiVersion);
   // Re-enforced per run: an entry written under an older, larger limit must
   // not bypass the current one. The exposed-set budget runs in finish.
@@ -229,11 +244,17 @@ const reusableAcceptedDocument = (
   cached: CacheEntry | undefined,
   sourceContentHash: string,
   specHeaders: readonly ResolvedHeader[],
+  warnings: string[],
 ): ProcessedSpec | undefined =>
   cached !== undefined &&
   cached.meta.schemaVersion === CACHE_META_SCHEMA_VERSION &&
   cached.meta.sourceContentHash === sourceContentHash
-    ? processCachedDocument(cached.acceptedDocument, cached.meta.openapiVersion, specHeaders)
+    ? processCachedDocument(
+        cached.acceptedDocument,
+        cached.meta.openapiVersion,
+        specHeaders,
+        warnings,
+      )
     : undefined;
 
 // FAIL CLOSED on a corrupt entry. A silent refetch would re-enter
@@ -357,6 +378,7 @@ const runSpecPipelineOnce = async (
       cached.acceptedDocument,
       cached.meta.openapiVersion,
       opts.specHeaders,
+      warnings,
     );
     return finish(processed, opts, warnings, {
       contentHash: cached.meta.sourceContentHash,
@@ -455,8 +477,10 @@ const runSpecPipelineOnce = async (
         cached,
         refreshed.loaded.contentHash,
         opts.specHeaders,
+        warnings,
       );
-      processedRefresh = reused ?? (await processSpecText(refreshed.loaded.text, opts.specHeaders));
+      processedRefresh =
+        reused ?? (await processSpecText(refreshed.loaded.text, opts.specHeaders, warnings));
       // The persisted-document budget depends on the spec alone, so a document
       // over it is a failed refresh, not a failed cache write. Checked only for
       // a new document that a cache will persist: the accepted one already
@@ -554,6 +578,7 @@ const runSpecPipelineOnce = async (
     cached.acceptedDocument,
     cached.meta.openapiVersion,
     opts.specHeaders,
+    warnings,
   );
   return finish(processed, opts, warnings, {
     contentHash: cached.meta.sourceContentHash,
@@ -648,6 +673,7 @@ const serveStale = async (
     cached.acceptedDocument,
     cached.meta.openapiVersion,
     opts.specHeaders,
+    warnings,
   );
   return finish(processed, opts, warnings, {
     contentHash: cached.meta.sourceContentHash,
@@ -826,6 +852,7 @@ const commitRefresh = async (
       cached.acceptedDocument,
       cached.meta.openapiVersion,
       opts.specHeaders,
+      warnings,
     );
     return finish(baseline, opts, warnings, {
       contentHash: cached.meta.sourceContentHash,
