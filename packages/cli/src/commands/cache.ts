@@ -28,6 +28,7 @@ import {
   layoutForSpec,
   promoteOutput,
   rootOf,
+  withPromoteCommand,
 } from './cache-target.ts';
 import type { CommandRegistrar } from './registry.ts';
 
@@ -218,6 +219,7 @@ const registerPromote: CommandRegistrar = (program, ctx, state) => {
     .requiredOption('--spec <url|file>', 'OpenAPI spec source, JSON or YAML')
     .option('--cache-key <name>', 'cache namespace label')
     .option('--hash <digest>', 'pin the promotion to this candidate content hash')
+    .option('--source <url>', 'confirm the location of a candidate fetched from another location')
     .action(async (cmdOpts) => {
       const opts = globalOptsOf(program);
       state.exitCode = await wrapAction(ctx, opts, async () => {
@@ -226,11 +228,11 @@ const registerPromote: CommandRegistrar = (program, ctx, state) => {
         const expectedHash =
           cmdOpts.hash === undefined ? undefined : parseContentHash(cmdOpts.hash);
         const layout = layoutForSpec(ctx, cmdOpts.spec, cmdOpts.cacheKey);
-        const promoted = await promoteCandidate(
-          layout,
-          ctx.cacheFs,
-          ctx.now(),
-          expectedHash === undefined ? {} : { expectedHash },
+        const promoted = await withPromoteCommand(cmdOpts, () =>
+          promoteCandidate(layout, ctx.cacheFs, ctx.now(), {
+            ...(expectedHash === undefined ? {} : { expectedHash }),
+            ...(cmdOpts.source === undefined ? {} : { expectedSource: cmdOpts.source }),
+          }),
         );
         return promoteOutput(layout.namespace, promoted);
       });

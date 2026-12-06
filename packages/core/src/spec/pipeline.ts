@@ -900,7 +900,7 @@ const commitRefresh = async (
       );
     } else if (moved) {
       warnings.push(
-        `${movedPrefix}the candidate records it, and "openapi-mcp cache promote" also moves the accepted document location ${location}, which a relative or missing server URL resolves against, there`,
+        `${movedPrefix}the candidate records it, and "openapi-mcp cache promote --source ${fetchedLocation}" also moves the accepted document location ${location}, which a relative or missing server URL resolves against, there`,
       );
     }
     const overBudget = candidateBudgetWarning(processed.spec, opts);

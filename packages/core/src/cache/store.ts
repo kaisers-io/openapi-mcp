@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { z } from 'zod';
-import { OpenapiMcpError, conflictError, notFoundError, validationError } from '../errors.ts';
+import { EXIT, OpenapiMcpError, conflictError, notFoundError, validationError } from '../errors.ts';
 import { cacheIoError, isCacheAbsence, withCacheErrors } from './errors.ts';
 import {
   CACHE_DISPLAY_SOURCE_MAX,
@@ -1349,7 +1349,7 @@ const promoteCandidateImpl = async (
   layout: CacheLayout,
   fs: CacheFs,
   nowMs: number,
-  opts: { expectedHash?: string | undefined },
+  opts: { expectedHash?: string | undefined; expectedSource?: string | undefined },
 ): Promise<{ promotedHash: string; displaySource: string }> =>
   withNamespaceLock(layout, fs, nowMs, async () => {
     const metaRead = await readMetaFile(layout, fs);
@@ -1402,6 +1402,23 @@ const promoteCandidateImpl = async (
       // --hash pins the promotion against a candidate replaced by a concurrent refresh
       throw conflictError(`--hash does not match the waiting candidate (${promotedHash})`);
     }
+    // A candidate fetched from another location moves the document location,
+    // which a relative or missing server URL resolves against: the operator
+    // names it, so a promotion never adopts a location it was not shown
+    const promotedSource = candidate.displaySource ?? meta.displaySource;
+    if (
+      (candidate.displaySource !== undefined || opts.expectedSource !== undefined) &&
+      opts.expectedSource !== promotedSource
+    ) {
+      throw new OpenapiMcpError(
+        'conflict',
+        `${opts.expectedSource === undefined ? 'the waiting candidate moves the document location, which a relative or missing server URL resolves against, to' : '--source does not match the location of the waiting candidate,'} ${promotedSource}; confirm it with --source ${promotedSource}`,
+        EXIT.CONFLICT,
+        'candidate_source_unconfirmed',
+        undefined,
+        promotedSource,
+      );
+    }
     const document = parseJsonObject(candidateText);
     if (document === undefined) {
       throw conflictError(
@@ -1438,7 +1455,7 @@ const promoteCandidateImpl = async (
       nowMs,
       new Set([promotedHash]),
     );
-    return { promotedHash, displaySource: candidate.displaySource ?? meta.displaySource };
+    return { promotedHash, displaySource: promotedSource };
   });
 
 // Clear runs UNDER the namespace lock.

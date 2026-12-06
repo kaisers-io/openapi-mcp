@@ -146,6 +146,7 @@ export const emitError = (ctx: CliContext, opts: OutputOptions, err: unknown): n
           ...(rendered.reason === undefined ? {} : { reason: rendered.reason }),
           message: rendered.message,
           ...(rendered.errors === undefined ? {} : { errors: rendered.errors }),
+          ...(rendered.source === undefined ? {} : { source: rendered.source }),
           ...(rendered.stack === undefined ? {} : { stack: rendered.stack }),
         },
       }),

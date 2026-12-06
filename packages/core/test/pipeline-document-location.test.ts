@@ -90,7 +90,8 @@ const MOVED_WARNING =
 
 const CANDIDATE_MOVED_WARNING =
   `the spec source now answers from ${MOVED_URL}; the candidate records it, and ` +
-  `"openapi-mcp cache promote" also moves the accepted document location ${SPEC_URL}, which ` +
+  `"openapi-mcp cache promote --source ${MOVED_URL}" also moves the accepted document location ` +
+  `${SPEC_URL}, which ` +
   'a relative or missing server URL resolves against, there';
 
 const layoutOf = (fs: MemoryCacheFs): CacheLayout => {
@@ -161,6 +162,7 @@ describe('a refresh keeps the accepted document location', () => {
     const candidate = await runAt(fs, 20_000, SPEC_CHANGED, true);
     const promoted = await promoteCandidate(layoutOf(fs), fs, 21_000, {
       expectedHash: candidate.candidateContentHash,
+      expectedSource: MOVED_URL,
     });
     expect(promoted.displaySource).toBe(MOVED_URL);
     // The next refresh from the new location has nothing to report
@@ -268,5 +270,79 @@ describe('a refresh keeps the accepted document location', () => {
     expect(movedWarnings(loser)).toStrictEqual([MOVED_WARNING]);
     const [entry] = await listCacheEntries('/cache', fs);
     expect(entry?.displaySource).toBe(SPEC_URL);
+  });
+
+  describe('cache promote --source', () => {
+    const SOURCE_REQUIRED =
+      'the waiting candidate moves the document location, which a relative or missing server ' +
+      `URL resolves against, to ${MOVED_URL}; confirm it with --source ${MOVED_URL}`;
+
+    const movedCandidate = async (): Promise<MemoryCacheFs> => {
+      const fs = memoryCacheFs();
+      await runAt(fs, 10_000, SPEC, false);
+      await runAt(fs, 20_000, SPEC_CHANGED, true);
+      return fs;
+    };
+
+    it('refuses a moved candidate without --source and changes nothing', async () => {
+      const fs = await movedCandidate();
+      const before = new Map(fs.files);
+      await expect(promoteCandidate(layoutOf(fs), fs, 21_000, {})).rejects.toMatchObject({
+        code: 'conflict',
+        exitCode: 5,
+        reason: 'candidate_source_unconfirmed',
+        source: MOVED_URL,
+        message: SOURCE_REQUIRED,
+      });
+      expect(new Map(fs.files)).toStrictEqual(before);
+    });
+
+    it('refuses a --source that names another location', async () => {
+      const fs = await movedCandidate();
+      await expect(
+        promoteCandidate(layoutOf(fs), fs, 21_000, { expectedSource: SPEC_URL }),
+      ).rejects.toMatchObject({
+        reason: 'candidate_source_unconfirmed',
+        source: MOVED_URL,
+        message:
+          `--source does not match the location of the waiting candidate, ${MOVED_URL}; ` +
+          `confirm it with --source ${MOVED_URL}`,
+      });
+    });
+
+    it('promotes with the matching --source', async () => {
+      const fs = await movedCandidate();
+      const promoted = await promoteCandidate(layoutOf(fs), fs, 21_000, {
+        expectedSource: MOVED_URL,
+      });
+      expect(promoted.displaySource).toBe(MOVED_URL);
+    });
+
+    it('an unmoved candidate needs no --source, and a wrong one is refused', async () => {
+      const fs = memoryCacheFs();
+      await runAt(fs, 10_000, SPEC, false);
+      await runAt(fs, 20_000, SPEC_CHANGED, false);
+      await expect(
+        promoteCandidate(layoutOf(fs), fs, 21_000, { expectedSource: MOVED_URL }),
+      ).rejects.toMatchObject({ reason: 'candidate_source_unconfirmed', source: SPEC_URL });
+      const promoted = await promoteCandidate(layoutOf(fs), fs, 21_000, {});
+      expect(promoted.displaySource).toBe(SPEC_URL);
+    });
+
+    // H reviewed from the accepted location, replaced by H2, then H again from
+    // another location: the hash alone would adopt a location never listed with it
+    it('a hash that returns from another location needs --source again', async () => {
+      const fs = memoryCacheFs();
+      await runAt(fs, 10_000, SPEC, false);
+      const reviewed = await runAt(fs, 20_000, SPEC_CHANGED, false);
+      await runAt(fs, 30_000, specOf('other'), false);
+      const back = await runAt(fs, 40_000, SPEC_CHANGED, true);
+      expect(back.candidateContentHash).toBe(reviewed.candidateContentHash);
+      await expect(
+        promoteCandidate(layoutOf(fs), fs, 41_000, {
+          expectedHash: reviewed.candidateContentHash,
+        }),
+      ).rejects.toMatchObject({ reason: 'candidate_source_unconfirmed', source: MOVED_URL });
+    });
   });
 });

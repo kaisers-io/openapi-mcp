@@ -841,7 +841,32 @@ describe('cache promote', () => {
     expect(capture.lines).toContain(`    source:    ${SPEC_URL}`);
     expect(capture.lines).toContain(`    candidate source: ${moved}`);
     capture.lines.length = 0;
-    expect(await cache('promote', '--spec', SPEC_URL)).toBe(EXIT.OK);
+    // The moved location needs confirming; the refusal names the command
+    expect(
+      await run(capture.ctx, [
+        'node',
+        'openapi-mcp',
+        '--json',
+        'cache',
+        'promote',
+        '--spec',
+        SPEC_URL,
+      ]),
+    ).toBe(EXIT.CONFLICT);
+    expect(JSON.parse(capture.lines.at(-1)!)).toStrictEqual({
+      ok: false,
+      error: {
+        code: 'conflict',
+        reason: 'candidate_source_unconfirmed',
+        message:
+          'the waiting candidate moves the document location, which a relative or missing ' +
+          `server URL resolves against, to ${moved}; confirm it with --source ${moved}: ` +
+          `openapi-mcp cache promote --spec ${SPEC_URL} --source ${moved}`,
+        source: moved,
+      },
+    });
+    capture.lines.length = 0;
+    expect(await cache('promote', '--spec', SPEC_URL, '--source', moved)).toBe(EXIT.OK);
     expect(capture.lines).toContain(`  source: ${moved}`);
     capture.lines.length = 0;
     expect(await cache('list')).toBe(EXIT.OK);

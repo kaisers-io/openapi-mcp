@@ -5,8 +5,8 @@ Read the `check` output first: `environment` lists every variable, `startup` the
 Lines with `openapi-mcp: warning:` do not stop the server. Exit codes: 2 usage (a flag or its
 value), 3 validation (the spec, the cache, a budget, `--strict-filters`), 4 not found,
 5 conflict (a cache lock or a concurrent change). With `--json`, some errors carry a stable
-`reason`: `env_missing`, `base_url_unresolved`, `spec_http_401_403`, `spec_external_ref` or
-`filter_no_selector`. Details:
+`reason`: `env_missing`, `base_url_unresolved`, `spec_http_401_403`, `spec_external_ref`,
+`filter_no_selector` or `candidate_source_unconfirmed`. Details:
 [docs/configuration.md, Exit codes](https://github.com/kaisers-io/openapi-mcp/blob/main/docs/configuration.md#exit-codes).
 
 ## Contents
@@ -164,7 +164,10 @@ takes every serve option`. Run `check` with the full serve command line instead.
 Cache commands are the user's decision. They fail with `cache clear needs an explicit target`
 (pass `--spec`, `--id` or `--all`; an `--id` is the 16-character id `cache list` prints),
 `no cache entry` (exit 4), `no candidate is waiting for promotion` or `--hash does not match
-the waiting candidate` (exit 5), and `is not known to be stale` (`cache unlock` needs
+the waiting candidate` (exit 5), `the waiting candidate moves the document location` or
+`--source does not match the location of the waiting candidate` (exit 5, reason
+`candidate_source_unconfirmed`: show the user the location in `error.source`; after they
+confirm it, run the command the message names, with `--source <location>`), and `is not known to be stale` (`cache unlock` needs
 `--force`, after the user confirms that no other process runs).
 
 ## Startup warnings
@@ -173,7 +176,7 @@ the waiting candidate` (exit 5), and `is not known to be stale` (`cache unlock` 
 |---|---|---|
 | `spec refresh failed, serving the last known good accepted baseline` | the refresh failed; the text after the colon says why | fix that cause; with `persisted-document budget`, the spec is over 64 MiB and does not update; with `tool budget` under `--trust-spec-updates`, narrow `--allow` or use `--tool-mode discover` |
 | `the refreshed spec is stored as a candidate`, `a refreshed spec is waiting as a candidate` | a changed spec waits for review | the user reviews it, then `openapi-mcp cache promote --spec <source>` |
-| `the spec source now answers from` | the spec URL now answers from another location; the server keeps the accepted one, which a relative or missing server URL resolves against | a candidate records the new location and `cache promote` accepts it; for the same spec, after the user confirms and a plain `openapi-mcp cache refresh --spec <source>` shows `candidate: none`: the same command with `--trust-spec-updates` and the server's `--cache-key`; `--base-url` fixes the API base |
+| `the spec source now answers from` | the spec URL now answers from another location; the server keeps the accepted one, which a relative or missing server URL resolves against | a candidate records the new location and `cache promote --source <location>` accepts it after the user confirms it; for the same spec, after the user confirms and a plain `openapi-mcp cache refresh --spec <source>` shows `candidate: none`: the same command with `--trust-spec-updates` and the server's `--cache-key`; `--base-url` fixes the API base |
 | `removed in the pending candidate spec are withheld` | those tools are gone until the review | as above |
 | `operations of the candidate spec pass the current filters` | after `cache promote` the server may not start | narrow the filters before promoting |
 | `spec cache bypassed` | `--trust-spec-updates` with a spec credential and no key, or no home directory | expected; `--cache-key` gives a durable cache |
