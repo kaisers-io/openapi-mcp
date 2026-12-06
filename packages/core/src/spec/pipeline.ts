@@ -858,14 +858,17 @@ const commitRefresh = async (
   const movedPrefix = `the spec source now answers from ${fetchedLocation}; `;
   // A forced refresh, because a restart inside the TTL does not fetch at all.
   // The cache key is a charset-restricted label, never a secret.
-  const acceptMove = `"openapi-mcp cache refresh --spec <spec URL>${opts.cacheKey === undefined ? '' : ` --cache-key ${opts.cacheKey}`} --trust-spec-updates"`;
+  // A plain refresh first: with a waiting candidate, the trusted one would
+  // accept unreviewed changes too
+  const refreshCommand = `openapi-mcp cache refresh --spec <spec URL>${opts.cacheKey === undefined ? '' : ` --cache-key ${opts.cacheKey}`}`;
+  const acceptMove = `once "${refreshCommand}" shows "candidate: none", run "${refreshCommand} --trust-spec-updates"`;
   const withMove = (result: SpecPipelineResult): SpecPipelineResult =>
     moved
       ? {
           ...result,
           warnings: [
             ...result.warnings,
-            `${movedPrefix}the server keeps the accepted document location ${location}, which a relative or missing server URL resolves against; to accept the move, run ${acceptMove}`,
+            `${movedPrefix}the server keeps the accepted document location ${location}, which a relative or missing server URL resolves against; to accept the move, ${acceptMove}`,
           ],
         }
       : result;
@@ -890,7 +893,12 @@ const commitRefresh = async (
     warnings.push(
       'the spec source changed; the refreshed spec is stored as a candidate awaiting "openapi-mcp cache promote"',
     );
-    if (moved) {
+    if (written.displaySource !== fetchedLocation) {
+      // The same candidate bytes keep the location they were first recorded with
+      warnings.push(
+        `${movedPrefix}the waiting candidate keeps the location it was first fetched from, ${written.displaySource}`,
+      );
+    } else if (moved) {
       warnings.push(
         `${movedPrefix}the candidate records it, and "openapi-mcp cache promote" also moves the accepted document location ${location}, which a relative or missing server URL resolves against, there`,
       );

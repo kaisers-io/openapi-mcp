@@ -830,7 +830,8 @@ const writeAcceptedImpl = async (
         current !== undefined &&
         current.candidate === undefined &&
         current.acceptedContentHash === acceptedContentHash &&
-        current.sourceContentHash === input.sourceContentHash
+        current.sourceContentHash === input.sourceContentHash &&
+        current.displaySource === input.displaySource
       ) {
         return { acceptedContentHash };
       }
@@ -889,7 +890,7 @@ const writeCandidateImpl = async (
     // (kaisers-io/openapi-mcp-archive#34): see revision.ts
     expected: RevisionCheck;
   },
-): Promise<{ candidateContentHash: string }> => {
+): Promise<{ candidateContentHash: string; displaySource: string }> => {
   if (input.title.length > CACHE_TEXT_MAX || input.specVersion.length > CACHE_TEXT_MAX) {
     // Fail before the lock: nothing is written and no namespace is blocked
     throw validationError(
@@ -914,9 +915,17 @@ const writeCandidateImpl = async (
     // Meta.json alone is not enough: verify the accepted OBJECT it names is
     // still intact before recording a candidate beside it
     await assertAcceptedObjectIntact(layout, fs, existing.meta);
-    // Recorded only when it moves: the accepted location is the default
-    const location =
+    // Recorded only when it moves: the accepted location is the default. The
+    // same candidate bytes keep the location they were first recorded with,
+    // so `cache promote --hash` adopts the location listed with that hash.
+    const sameCandidate = existing.meta.candidate?.contentHash === candidateContentHash;
+    const moved =
       input.displaySource === existing.meta.displaySource ? undefined : input.displaySource;
+    const location = sameCandidate ? existing.meta.candidate?.displaySource : moved;
+    const recorded = {
+      candidateContentHash,
+      displaySource: location ?? existing.meta.displaySource,
+    };
     const expected = expectedRevisionOf(input.expected);
     if (expected !== undefined && !sameRevision(expected.meta, existing.meta)) {
       // A concurrent run already recorded this very candidate against the
@@ -924,10 +933,9 @@ const writeCandidateImpl = async (
       // bookkeeping is kept rather than rewound
       if (
         expected.meta?.acceptedContentHash === existing.meta.acceptedContentHash &&
-        existing.meta.candidate?.contentHash === candidateContentHash &&
-        existing.meta.candidate.displaySource === location
+        sameCandidate
       ) {
-        return { candidateContentHash };
+        return recorded;
       }
       // The candidate was diffed against an accepted baseline (or a waiting
       // candidate) that has since been replaced
@@ -975,7 +983,7 @@ const writeCandidateImpl = async (
       meta,
       input.fetchedAt,
     );
-    return { candidateContentHash };
+    return recorded;
   });
 };
 

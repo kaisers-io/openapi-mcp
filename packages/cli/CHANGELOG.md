@@ -102,10 +102,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   URL takes its API base from that location. When a spec URL answers from another location, the
   server now keeps the accepted one and warns `the spec source now answers from`. A changed spec
   from there waits as a candidate that records its location: `cache list` and `cache refresh`
-  show it as `candidate source`, and `cache promote` accepts it with the spec. The same spec
-  from another location moves with `openapi-mcp cache refresh --trust-spec-updates`, and later
-  runs keep it. **Downgrading:** an older version reports an entry whose candidate records a
-  location as unusable; run `openapi-mcp cache clear` for that entry first.
+  show it as `candidate source`, and `cache promote` accepts it with the spec; the same candidate
+  bytes keep the location they were first recorded with. The same spec from another location
+  moves with `openapi-mcp cache refresh --trust-spec-updates` once a plain `cache refresh` shows
+  no candidate, and later runs keep it. **Downgrading:** an older version reports an entry whose
+  candidate records a location as unusable; run `openapi-mcp cache clear` for that entry first.
 
 ## [0.12.2] - 2026-11-21
 

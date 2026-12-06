@@ -65,10 +65,15 @@ location, for example after a redirect, the server keeps the accepted location a
 
 - A changed spec from another location becomes a candidate that records its location.
   `cache list` and `cache refresh` show it as `candidate source`, and `cache promote` accepts
-  the location with the spec.
-- The same spec from another location changes nothing until you accept the move:
+  the location with the spec. A candidate keeps the location it was first recorded with for as
+  long as its content hash stays the same, so `cache promote --hash` accepts the location that
+  was listed with that hash.
+- The same spec from another location changes nothing until you accept the move. Run a plain
+  `cache refresh` first and accept the move only when it shows `candidate: none`, because
+  `--trust-spec-updates` would also accept a changed spec without review:
 
   ```bash
+  openapi-mcp cache refresh --spec <spec URL>
   openapi-mcp cache refresh --spec <spec URL> --trust-spec-updates
   ```
 

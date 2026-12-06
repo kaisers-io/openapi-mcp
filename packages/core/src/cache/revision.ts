@@ -24,8 +24,10 @@ export const expectedRevisionOf = (check: RevisionCheck): ExpectedRevision | und
   check === 'unchecked' ? undefined : check;
 
 // What identifies the revision a decision was made against: the accepted
-// object, plus the waiting candidate (a decision to clear or replace it is
-// only valid for the candidate that was actually seen). fetchedAt and the
+// object and location, plus the waiting candidate and its location (a
+// decision to clear or replace it is only valid for the candidate that was
+// actually seen). The location counts because a relative or missing server
+// URL resolves against it. fetchedAt and the
 // validators are deliberately NOT part of it, or every concurrent
 // revalidation of an unchanged spec would invalidate every other one.
 export const sameRevision = (
@@ -33,7 +35,9 @@ export const sameRevision = (
   current: CacheMeta | undefined,
 ): boolean =>
   expected?.acceptedContentHash === current?.acceptedContentHash &&
-  expected?.candidate?.contentHash === current?.candidate?.contentHash;
+  expected?.displaySource === current?.displaySource &&
+  expected?.candidate?.contentHash === current?.candidate?.contentHash &&
+  expected?.candidate?.displaySource === current?.candidate?.displaySource;
 
 export const STALE_REVISION_REASON =
   'another openapi-mcp process changed it while this run was refreshing it';

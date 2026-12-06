@@ -85,7 +85,8 @@ const runAt = (
 const MOVED_WARNING =
   `the spec source now answers from ${MOVED_URL}; the server keeps the accepted document ` +
   `location ${SPEC_URL}, which a relative or missing server URL resolves against; to accept ` +
-  'the move, run "openapi-mcp cache refresh --spec <spec URL> --trust-spec-updates"';
+  'the move, once "openapi-mcp cache refresh --spec <spec URL>" shows "candidate: none", run ' +
+  '"openapi-mcp cache refresh --spec <spec URL> --trust-spec-updates"';
 
 const CANDIDATE_MOVED_WARNING =
   `the spec source now answers from ${MOVED_URL}; the candidate records it, and ` +
@@ -222,5 +223,50 @@ describe('a refresh keeps the accepted document location', () => {
     expect(trusted.displaySource).toBe(NEXT_URL);
     const cached = await runAt(fs, 20_500, SPEC, true, false, undefined, revalidating(true));
     expect(cached.displaySource).toBe(NEXT_URL);
+  });
+
+  // `cache promote --hash` adopts the location that was listed with the hash
+  it('the same candidate bytes keep the location they were first recorded with', async () => {
+    const fs = memoryCacheFs();
+    await runAt(fs, 10_000, SPEC, false);
+    const reviewed = await runAt(fs, 20_000, SPEC_CHANGED, false);
+    const again = await runAt(fs, 30_000, SPEC_CHANGED, true);
+    expect(again.candidateContentHash).toBe(reviewed.candidateContentHash);
+    expect(movedWarnings(again)).toStrictEqual([
+      `the spec source now answers from ${MOVED_URL}; the waiting candidate keeps the location ` +
+        `it was first fetched from, ${SPEC_URL}`,
+    ]);
+    const [entry] = await listCacheEntries('/cache', fs);
+    expect(entry?.candidateDisplaySource).toBeUndefined();
+    const promoted = await promoteCandidate(layoutOf(fs), fs, 31_000, {
+      expectedHash: reviewed.candidateContentHash,
+    });
+    expect(promoted.displaySource).toBe(SPEC_URL);
+  });
+
+  it('a recorded candidate location is not dropped by the same bytes from the accepted one', async () => {
+    const fs = memoryCacheFs();
+    await runAt(fs, 10_000, SPEC, false);
+    await runAt(fs, 20_000, SPEC_CHANGED, true);
+    await runAt(fs, 30_000, SPEC_CHANGED, false);
+    const [entry] = await listCacheEntries('/cache', fs);
+    expect(entry?.candidateDisplaySource).toBe(MOVED_URL);
+  });
+
+  it('a first use that loses the race to the same bytes from another location serves the winner', async () => {
+    const fs = memoryCacheFs();
+    let release = (): void => {};
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const parked = runAt(fs, 10_000, SPEC, true, false, hold);
+    const winner = await runAt(fs, 10_001, SPEC, false);
+    expect(winner.displaySource).toBe(SPEC_URL);
+    release();
+    const loser = await parked;
+    expect(loser.displaySource).toBe(SPEC_URL);
+    expect(movedWarnings(loser)).toStrictEqual([MOVED_WARNING]);
+    const [entry] = await listCacheEntries('/cache', fs);
+    expect(entry?.displaySource).toBe(SPEC_URL);
   });
 });
