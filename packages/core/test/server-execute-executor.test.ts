@@ -1438,6 +1438,7 @@ describe('createExecutor — pagination hints', () => {
   const PLUS_SECRET = 'example+token/not+a+secret==';
   const AMP_SECRET = 'example&token-not-a-secret';
   const SPACE_SECRET = 'sample pass+not a secret';
+  const SPACED_AMP_SECRET = 'sample key&not a secret';
   const listReposOp: NamedOperation = {
     toolName: 'listRepos',
     operation: {
@@ -1532,7 +1533,13 @@ describe('createExecutor — pagination hints', () => {
     const executor = createExecutor(
       baseConfig({
         validators: validatorsFor(snapshot),
-        redactor: createRedactor([SECRET, PLUS_SECRET, AMP_SECRET, SPACE_SECRET]),
+        redactor: createRedactor([
+          SECRET,
+          PLUS_SECRET,
+          AMP_SECRET,
+          SPACE_SECRET,
+          SPACED_AMP_SECRET,
+        ]),
       }),
       deps,
     );
@@ -1650,6 +1657,18 @@ describe('createExecutor — pagination hints', () => {
     );
     expect(nextOf(outcome)).toBeNull();
     expect(JSON.stringify(outcome)).not.toMatch(/example token|sample pass/u);
+  });
+
+  it('withholds a text hint that carries a form-encoded secret as markup entities', async () => {
+    // Only the form-decoded hint spells the spaces as spaces
+    const { outcome } = await call(
+      textOp,
+      page(
+        '<https://api.example.test/orgs/acme/repos?sort=sample+key%26amp%3Bnot+a+secret>; rel="next"',
+      ),
+      { org: 'acme' },
+    );
+    expect(outcome.content.at(-1)?.text).toBe('pagination: {"next":null}');
   });
 
   it('withholds a text hint that carries a secret as markup entities', async () => {

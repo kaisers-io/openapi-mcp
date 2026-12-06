@@ -19,7 +19,7 @@ export type PageInput = {
   // Which documented response this is (JSON:API body links, pagination.ts).
   status: number;
   contentType?: string;
-  secretIn?: (url: string) => boolean;
+  secretIn: (url: string) => boolean;
 };
 
 // Turns the transport's captured response headers into what a tool result
@@ -168,7 +168,8 @@ const leaks = (redactor: Redactor, value: unknown): boolean =>
 // parsed Link header and URL), and withholds any hint that would echo a
 // registered secret into the next call's arguments. A next URL (Link header
 // or JSON:API body) is checked as received and percent-decoded with `+` kept,
-// since the hint reads its query form-decoded (`+` as a space).
+// since the hint reads its query form-decoded (`+` as a space). The finished
+// hint is checked decoded too: only it spells a form-encoded space as a space.
 export const pageHinter = (
   paginate: (input: PageInput) => PageHint,
   redactor: Redactor,
@@ -191,7 +192,7 @@ export const pageHinter = (
       ...(contentType === undefined ? {} : { contentType }),
       secretIn: (url) => leaks(redactor, [url, unescape(url)]),
     });
-    return hasSecret(redactor, hint) ? { next: NO_NEXT_PAGE } : hint;
+    return leaks(redactor, hint) ? { next: NO_NEXT_PAGE } : hint;
   };
 };
 

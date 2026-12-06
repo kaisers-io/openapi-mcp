@@ -130,8 +130,9 @@ export type HintInput = {
   contentType?: string;
   // The arguments of the call that produced this page.
   args: Readonly<Record<string, unknown>>;
-  // Whether a next URL, as received, holds a secret: such a URL gives no hint
-  secretIn?: (url: string) => boolean;
+  // Whether a next URL, as received, holds a secret: such a URL gives no
+  // hint. Required, so no caller can skip the check.
+  secretIn: (url: string) => boolean;
 };
 
 const carriedArgs = (plan: PaginationPlan, args: HintInput['args']): Record<string, unknown> =>
@@ -170,9 +171,7 @@ const fromNextUrl = (
   raw: string | undefined,
 ): { next?: Args } => {
   const target =
-    raw === undefined || input.secretIn?.(raw) === true
-      ? undefined
-      : parseUrl(raw, input.responseUrl);
+    raw === undefined || input.secretIn(raw) ? undefined : parseUrl(raw, input.responseUrl);
   const request = parseUrl(input.requestUrl);
   if (
     target === undefined ||
