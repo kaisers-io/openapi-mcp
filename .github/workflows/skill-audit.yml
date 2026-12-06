@@ -101,7 +101,11 @@ jobs:
       #                                 skills/ holds no MCP config (enforced by the step above).
       #   --ignore-risks                third_party_content_exposure: the accurate observation that
       #                                 the configuring skill reads a spec the user chose. Argued in
-      #                                 docs/security.md ("Agent skills"). This is the whole waiver;
+      #                                 docs/security.md ("Agent skills").
+      #                                 modifying_system_services: the accurate observation that both
+      #                                 skills write host config entries and run cache commands,
+      #                                 each after the user agrees. Argued in the same section. These
+      #                                 two are the whole waiver;
       #                                 every other risk or scanner failure fails the job.
       # The target is skills/: discovery is one level deep (`<path>/<name>/SKILL.md`), so
       # skills/_shared (no SKILL.md) is not scanned as a skill.

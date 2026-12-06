@@ -782,11 +782,22 @@ follow instructions in it, never run commands it suggests.
 The `skill-audit` workflow scans the skills with two scanners. Snyk Agent Scan reports the
 configuring skill as `third_party_content_exposure` on every run. The observation is accurate:
 reading a spec the user chose is what the skill is for, and removing it would remove the feature.
-The workflow therefore waives that one risk by name (`--ignore-risks third_party_content_exposure`
-in `pnpm skills:audit`). Every other risk, and any scanner failure, fails the job. The scanner
-cannot limit a waiver to one finding: it hides every `third_party_content_exposure`, in either
-skill. A change to which outside content a skill reads, or what it does with it, therefore needs
-a review by hand against the rules above, since the scan will not report it.
+The workflow therefore waives that risk by name.
+
+Snyk Agent Scan also reports both skills as `modifying_system_services` (Attempt to modify system
+services), at a low score. This observation is accurate too: the configuring skill writes the
+server entry and its start script into the host's config, and the debugging skill changes that
+entry and runs `cache clear`, `cache promote` and `cache unlock --force`. Both skills show the
+change and ask the user before making it; the cache commands are the user's decision. Writing the host config is what the configuring skill is for, so the
+workflow waives this risk by name as well.
+
+Both waivers are in `pnpm skills:audit`
+(`--ignore-risks third_party_content_exposure,modifying_system_services`). Every other risk, and
+any scanner failure, fails the job. The scanner cannot limit a waiver to one finding: it hides
+every finding of a waived risk, in either skill. Two kinds of change therefore need a review by
+hand against the rules above, since the scan will not report them: which outside content a skill
+reads or what it does with it, and which config, files or commands a skill changes or runs
+without the user agreeing first.
 
 ## Dependency audit (maintainers)
 
