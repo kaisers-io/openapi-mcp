@@ -2093,7 +2093,11 @@ describe('promoteCandidate', () => {
     const fs = await withCandidate();
     await expect(
       promoteCandidate(LAYOUT, fs, NOW, { expectedHash: hashContent(DOC_V2_TEXT) }),
-    ).resolves.toEqual({ promotedHash: hashContent(DOC_V2_TEXT) });
+    ).resolves.toEqual({
+      promotedHash: hashContent(DOC_V2_TEXT),
+      // A candidate from the accepted location keeps it
+      displaySource: 'https://api.example.com/openapi.json',
+    });
   });
 
   it('rejects a mismatched expectedHash and leaves the baseline untouched', async () => {

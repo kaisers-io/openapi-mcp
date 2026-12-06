@@ -530,13 +530,17 @@ openapi-mcp cache refresh --spec https://api.example.com/openapi.json --cache-ke
 
 ### `cache promote`
 
-`cache promote` accepts the pending candidate spec as the new baseline.
+`cache promote` accepts the pending candidate spec as the new baseline. A candidate fetched
+from another location (`candidate source` in `cache list`) also moves the accepted location
+there, and needs `--source` with that location; see
+[spec-updates.md](spec-updates.md#how-a-changed-spec-is-handled).
 
 | Flag | Meaning | Default |
 |---|---|---|
 | `--spec <url\|file>` | the OpenAPI spec source, JSON or YAML | required |
 | `--cache-key <name>` | the cache key | none |
 | `--hash <digest>` | promote only if the candidate has this content hash | none |
+| `--source <url>` | confirm the location of a candidate fetched from another location, as `cache list` shows it under `candidate source`; required for such a candidate | none |
 
 ```bash
 openapi-mcp cache promote --spec https://api.example.com/openapi.json --cache-key petstore-prod
@@ -696,6 +700,7 @@ matching the message, which may change between versions:
 | `spec_http_401_403` | the spec fetch answered `401` or `403`; a `403` can also mean that the credentials lack a permission |
 | `spec_external_ref` | the spec has a `$ref` to another document |
 | `filter_no_selector` | an `--allow`, `--deny`, `--omit-output-schema`, `--omit-unsupported-parameters` or `--deep-object-indices` pattern has no selector |
+| `candidate_source_unconfirmed` | `cache promote` without the matching `--source` for a candidate fetched from another location; `error.source` holds the location to pass |
 
 `tools`, `call`, `cache` and `check` report these reasons, and `check` puts them in the failed
 stage. An error without one of these causes has only a `code`. A warning that replaces an error

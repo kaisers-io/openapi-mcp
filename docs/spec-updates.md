@@ -57,6 +57,39 @@ openapi-mcp: warning: the spec source changed; the refreshed spec is stored as a
 This holds for a URL and for a local file you edit. If the source later returns to the accepted
 content, the server clears the candidate.
 
+The location the spec was accepted from belongs to the baseline as well. A spec without an
+absolute server URL takes its API base from that location (a relative `servers[0].url` resolves
+against it, and no `servers` means its root). When a spec URL later answers from another
+location, for example after a redirect, the server keeps the accepted location and warns with
+`the spec source now answers from`:
+
+- A changed spec from another location becomes a candidate that records its location.
+  `cache list` and `cache refresh` show it as `candidate source`. `cache promote` accepts the
+  location with the spec, and only when you confirm it with `--source <location>`, the
+  `candidate source` as listed:
+
+  ```bash
+  openapi-mcp cache promote --spec <spec URL> --source <candidate source>
+  ```
+
+  Without `--source`, or with another location, `cache promote` refuses with exit code 5. The
+  message shows the location on a `source:` line and the command as a template on a `run:`
+  line; `--json` also puts the location in `error.source`. The same candidate bytes keep the
+  location they were first recorded with.
+- The same spec from another location changes nothing until you accept the move. Run a plain
+  `cache refresh` first and accept the move only when it shows `candidate: none`, because
+  `--trust-spec-updates` would also accept a changed spec without review:
+
+  ```bash
+  openapi-mcp cache refresh --spec <spec URL>
+  openapi-mcp cache refresh --spec <spec URL> --trust-spec-updates
+  ```
+
+  Add the `--cache-key` the server uses. A restart inside the TTL does not fetch the spec, so it
+  cannot accept the move.
+
+`--base-url` makes the API base independent of the spec's location.
+
 ### Removed operations are withheld at once
 
 The one change the server applies without waiting is a removal. While a candidate waits, every

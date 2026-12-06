@@ -813,6 +813,67 @@ describe('cache promote', () => {
     expect(envelope.data.entries[0]?.candidateContentHash).toBeUndefined();
   });
 
+  it('shows and promotes the location a candidate was fetched from', async () => {
+    const moved = 'https://mirror.example.net/openapi.json';
+    let first = true;
+    const capture = cacheCtx([], {
+      lookup: () => Promise.resolve(['93.184.216.34']),
+      fetcher: ((url: URL | string) => {
+        if (first) {
+          first = false;
+          return Promise.resolve(new Response(specText));
+        }
+        return Promise.resolve(
+          String(url) === SPEC_URL
+            ? new Response(null, { status: 302, headers: { location: moved } })
+            : new Response(changedText),
+        );
+      }) as unknown as CliContext['fetcher'],
+    });
+    await seed(capture);
+    const cache = (...args: string[]): Promise<number> =>
+      run(capture.ctx, ['node', 'openapi-mcp', 'cache', ...args]);
+    capture.lines.length = 0;
+    expect(await cache('refresh', '--spec', SPEC_URL)).toBe(EXIT.OK);
+    expect(capture.lines).toContain(`  candidate source: ${moved}`);
+    capture.lines.length = 0;
+    expect(await cache('list')).toBe(EXIT.OK);
+    expect(capture.lines).toContain(`    source:    ${SPEC_URL}`);
+    expect(capture.lines).toContain(`    candidate source: ${moved}`);
+    capture.lines.length = 0;
+    // The moved location needs confirming; the refusal names the command
+    expect(
+      await run(capture.ctx, [
+        'node',
+        'openapi-mcp',
+        '--json',
+        'cache',
+        'promote',
+        '--spec',
+        SPEC_URL,
+      ]),
+    ).toBe(EXIT.CONFLICT);
+    expect(JSON.parse(capture.lines.at(-1)!)).toStrictEqual({
+      ok: false,
+      error: {
+        code: 'conflict',
+        reason: 'candidate_source_unconfirmed',
+        message:
+          'the waiting candidate moves the document location, which a relative or missing ' +
+          `server URL resolves against; confirm its location with --source\n  source: ${moved}` +
+          '\n  run:    openapi-mcp cache promote --spec <spec> --source <location>',
+        source: moved,
+      },
+    });
+    capture.lines.length = 0;
+    expect(await cache('promote', '--spec', SPEC_URL, '--source', moved)).toBe(EXIT.OK);
+    expect(capture.lines).toContain(`  source: ${moved}`);
+    capture.lines.length = 0;
+    expect(await cache('list')).toBe(EXIT.OK);
+    expect(capture.lines).toContain(`    source:    ${moved}`);
+    expect(capture.lines.join('\n')).not.toContain('candidate');
+  });
+
   it('reports exit 5 when there is no candidate to promote', async () => {
     const capture = cacheCtx();
     await seed(capture);

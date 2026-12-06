@@ -136,7 +136,7 @@ const EXPECTED: Record<string, string[]> = {
     '--allow-private-network',
     '--allow-insecure-http',
   ],
-  'cache promote': ['--spec', '--cache-key', '--hash'],
+  'cache promote': ['--spec', '--cache-key', '--hash', '--source'],
   'cache unlock': ['--spec', '--id', '--cache-key', '--force'],
   serve: SERVE_OPTIONS,
   check: SERVE_OPTIONS,

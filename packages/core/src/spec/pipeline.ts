@@ -421,13 +421,17 @@ const runSpecPipelineOnce = async (
       // kaisers-io/openapi-mcp-archive#91): the fetch path pulls in undici and
       // the DNS-pinned transport, which file specs never need
       const { fetchSpecConditional } = await import('./fetch.ts');
-      const conditional = await fetchSpecConditional(
+      const fetchOpts = {
+        headers: opts.specHeaders,
+        timeoutMs: opts.timeoutMs,
+        allowPrivateNetwork: opts.allowPrivateNetwork,
+        allowInsecureHttp: opts.allowInsecureHttp === true,
+      };
+      const fetchDeps = { fetcher: deps.fetcher, lookup: deps.lookup };
+      let conditional = await fetchSpecConditional(
         source.url,
         {
-          headers: opts.specHeaders,
-          timeoutMs: opts.timeoutMs,
-          allowPrivateNetwork: opts.allowPrivateNetwork,
-          allowInsecureHttp: opts.allowInsecureHttp === true,
+          ...fetchOpts,
           ...(decision.kind === 'revalidate' && decision.etag !== undefined
             ? { etag: decision.etag }
             : {}),
@@ -435,8 +439,23 @@ const runSpecPipelineOnce = async (
             ? { lastModified: decision.lastModified }
             : {}),
         },
-        { fetcher: deps.fetcher, lookup: deps.lookup },
+        fetchDeps,
       );
+      // A 304 from another location than the accepted one moves the document
+      // location, which the 200 decision in commitRefresh owns: fetch the
+      // representation whole, without the old location's validators
+      if (
+        conditional.kind === 'not-modified' &&
+        cached !== undefined &&
+        conditional.displaySource !== cached.meta.displaySource
+      ) {
+        conditional = await fetchSpecConditional(source.url, fetchOpts, fetchDeps);
+        if (conditional.kind === 'not-modified') {
+          throw validationError(
+            `spec fetch returned HTTP 304 for ${conditional.displaySource} without a conditional request`,
+          );
+        }
+      }
       if (conditional.kind === 'not-modified') {
         notModifiedValidators = {
           ...(conditional.etag === undefined ? {} : { etag: conditional.etag }),
@@ -825,10 +844,39 @@ const commitRefresh = async (
 ): Promise<SpecPipelineResult> => {
   const unchanged = cached?.meta.sourceContentHash === refreshed.loaded.contentHash;
   const gate = cached !== undefined && !unchanged && !opts.trustSpecUpdates;
+  // The document location is part of the accepted baseline: a relative or
+  // missing server URL resolves against it, so a redirect to another location
+  // must not move the API base without approval, even for identical bytes
+  const fetchedLocation = refreshed.loaded.displaySource;
+  const location =
+    cached !== undefined && sourceKind === 'url' && !opts.trustSpecUpdates
+      ? cached.meta.displaySource
+      : fetchedLocation;
+  // Reported only once the cache write it describes has succeeded: a
+  // stale-revision retry runs this function again against the re-read entry
+  const moved = location !== fetchedLocation;
+  const movedPrefix = `the spec source now answers from ${fetchedLocation}; `;
+  // A forced refresh, because a restart inside the TTL does not fetch at all.
+  // The cache key is a charset-restricted label, never a secret.
+  // A plain refresh first: with a waiting candidate, the trusted one would
+  // accept unreviewed changes too
+  const refreshCommand = `openapi-mcp cache refresh --spec <spec URL>${opts.cacheKey === undefined ? '' : ' --cache-key <key>'}`;
+  const acceptMove = `once "${refreshCommand}" shows "candidate: none", run "${refreshCommand} --trust-spec-updates"`;
+  const withMove = (result: SpecPipelineResult): SpecPipelineResult =>
+    moved
+      ? {
+          ...result,
+          warnings: [
+            ...result.warnings,
+            `${movedPrefix}the server keeps the accepted document location ${location}, which a relative or missing server URL resolves against; to accept the move, ${acceptMove}`,
+          ],
+        }
+      : result;
   if (gate && cached !== undefined && layout !== undefined) {
     const written = await writeCandidate(layout, deps.cacheFs, {
       document: processed.document,
       sourceContentHash: refreshed.loaded.contentHash,
+      displaySource: fetchedLocation,
       title: processed.spec.title,
       specVersion: processed.spec.specVersion,
       fetchedAt: opts.nowMs,
@@ -845,6 +893,16 @@ const commitRefresh = async (
     warnings.push(
       'the spec source changed; the refreshed spec is stored as a candidate awaiting "openapi-mcp cache promote"',
     );
+    if (written.displaySource !== fetchedLocation) {
+      // The same candidate bytes keep the location they were first recorded with
+      warnings.push(
+        `${movedPrefix}the waiting candidate keeps the location it was first fetched from, ${written.displaySource}`,
+      );
+    } else if (moved) {
+      warnings.push(
+        `${movedPrefix}the candidate records it, and promoting the candidate with "openapi-mcp cache promote --spec <spec URL> --source <location>" and that location also moves the accepted document location ${location}, which a relative or missing server URL resolves against`,
+      );
+    }
     const overBudget = candidateBudgetWarning(processed.spec, opts);
     if (overBudget !== undefined) {
       warnings.push(overBudget);
@@ -873,7 +931,7 @@ const commitRefresh = async (
   try {
     result = finish(processed, opts, warnings, {
       contentHash: refreshed.loaded.contentHash,
-      displaySource: refreshed.loaded.displaySource,
+      displaySource: location,
       cacheStatus: acceptedCacheStatus(layout, cached, unchanged),
     });
   } catch (error) {
@@ -906,7 +964,9 @@ const commitRefresh = async (
     cached !== undefined &&
     unchanged &&
     cached.meta.candidate === undefined &&
-    cached.meta.schemaVersion === CACHE_META_SCHEMA_VERSION;
+    cached.meta.schemaVersion === CACHE_META_SCHEMA_VERSION &&
+    // An accepted move (--trust-spec-updates) is persisted by the full write
+    cached.meta.displaySource === location;
   if (layout !== undefined && bookkeepingOnly && sourceKind === 'url') {
     // Best effort for the same reason as the 304 path
     // (kaisers-io/openapi-mcp-archive#65). `result` was built above, so the
@@ -924,17 +984,17 @@ const commitRefresh = async (
       { replaceValidators: true, expected: { meta: cached?.meta } },
       touchWarnings,
     );
-    return {
+    return withMove({
       ...result,
       warnings: [...result.warnings, ...touchWarnings],
       ...(cacheLock === undefined ? {} : { cacheLock }),
-    };
+    });
   }
   if (layout !== undefined && !bookkeepingOnly) {
     await writeAccepted(layout, deps.cacheFs, {
       document: processed.document,
       sourceContentHash: refreshed.loaded.contentHash,
-      displaySource: refreshed.loaded.displaySource,
+      displaySource: location,
       title: processed.spec.title,
       specVersion: processed.spec.specVersion,
       // The discriminator is derived inside writeAccepted from the document
@@ -948,5 +1008,5 @@ const commitRefresh = async (
       expected: { meta: cached?.meta },
     });
   }
-  return result;
+  return withMove(result);
 };

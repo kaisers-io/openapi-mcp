@@ -13,7 +13,7 @@ import {
   sanitizeSpecText,
   validationError,
 } from '@kaisers-io/openapi-mcp-core';
-import type { CacheEntrySummary, CacheLayout } from '@kaisers-io/openapi-mcp-core';
+import type { CacheCandidate, CacheEntrySummary, CacheLayout } from '@kaisers-io/openapi-mcp-core';
 import type { CliContext } from '../context.ts';
 import { getGlobalOpts } from '../output.ts';
 
@@ -53,7 +53,43 @@ export const entryDisplayLines = (entry: CacheEntrySummary): readonly string[] =
   ...(entry.candidateContentHash === undefined
     ? []
     : [`    candidate: ${entry.candidateContentHash} (pending promotion)`]),
+  ...candidateSourceLines('    ', entry.candidateDisplaySource),
 ];
+
+// Shown only when promoting the candidate also moves the document location
+export const candidateSourceLines = (
+  indent: string,
+  source: string | undefined,
+): readonly string[] =>
+  source === undefined
+    ? []
+    : [`${indent}candidate source: ${sanitizeSpecText(source, CACHE_DISPLAY_MAX)}`];
+
+// `cache refresh`'s candidate fields: the nested member on disk, flattened
+export const candidateFields = (
+  candidate: CacheCandidate | undefined,
+): { candidateContentHash?: string; candidateDisplaySource?: string } => ({
+  ...(candidate === undefined ? {} : { candidateContentHash: candidate.contentHash }),
+  ...(candidate?.displaySource === undefined
+    ? {}
+    : { candidateDisplaySource: candidate.displaySource }),
+});
+
+export const promoteOutput = (
+  namespace: string,
+  promoted: { promotedHash: string; displaySource: string },
+): { data: Record<string, string>; humanLines: string[] } => ({
+  data: {
+    id: namespace,
+    acceptedContentHash: promoted.promotedHash,
+    displaySource: promoted.displaySource,
+  },
+  humanLines: [
+    `promoted candidate ${promoted.promotedHash} to the accepted baseline`,
+    `  entry: ${namespace}`,
+    `  source: ${sanitizeSpecText(promoted.displaySource, CACHE_DISPLAY_MAX)}`,
+  ],
+});
 
 export const layoutForSpec = (
   ctx: CliContext,
@@ -120,4 +156,34 @@ export const clearAllNamespaces = async (
     }
   }
   return cleared;
+};
+
+// A promotion refused for an unconfirmed candidate location names the
+// command that confirms it: a fixed template, because the spec argument and
+// the remote location are values, not shell-safe text
+export const withPromoteCommand = async <T>(
+  cmdOpts: { spec: string; cacheKey?: string | undefined; hash?: string | undefined },
+  promote: () => Promise<T>,
+): Promise<T> => {
+  try {
+    return await promote();
+  } catch (error) {
+    if (!(error instanceof OpenapiMcpError) || error.source === undefined) {
+      throw error;
+    }
+    const command = [
+      'openapi-mcp cache promote --spec <spec>',
+      ...(cmdOpts.cacheKey === undefined ? [] : ['--cache-key <key>']),
+      ...(cmdOpts.hash === undefined ? [] : ['--hash <hash>']),
+      '--source <location>',
+    ].join(' ');
+    throw new OpenapiMcpError(
+      error.code,
+      `${error.message}\n  run:    ${command}`,
+      error.exitCode,
+      error.reason,
+      undefined,
+      error.source,
+    );
+  }
 };

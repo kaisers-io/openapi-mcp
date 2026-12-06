@@ -46,19 +46,14 @@ export type FetchSpecDeps = {
 // A 304 carries readable headers (probed); discarding them would leave a
 // revalidation unable to refresh the validators it replays on the next run.
 // The not-modified branch carries them.
-export type ConditionalFetchResult =
-  | { kind: 'not-modified'; etag?: string | undefined; lastModified?: string | undefined }
-  | {
-      kind: 'fetched';
-      loaded: LoadedSpecText;
-      etag?: string | undefined;
-      lastModified?: string | undefined;
-    };
+type Validators = { etag?: string | undefined; lastModified?: string | undefined };
 
-type ConditionalOptions = FetchSpecOptions & {
-  etag?: string | undefined;
-  lastModified?: string | undefined;
-};
+// The not-modified location is the one that answered: a redirect may lead elsewhere
+export type ConditionalFetchResult =
+  | ({ kind: 'not-modified'; displaySource: string } & Validators)
+  | ({ kind: 'fetched'; loaded: LoadedSpecText } & Validators);
+
+type ConditionalOptions = FetchSpecOptions & Validators;
 
 // Coverage note: an inline `.catch(() => undefined)` would create a fresh
 // anonymous closure per call site that a fake-fetcher-based test can never
@@ -207,6 +202,7 @@ const fetchChain = async (
         const lastModified = readValidator(response, 'last-modified');
         return {
           kind: 'not-modified',
+          displaySource: displaySource(url),
           ...(etag === undefined ? {} : { etag }),
           ...(lastModified === undefined ? {} : { lastModified }),
         };

@@ -65,6 +65,9 @@ export type CacheCandidate = {
   sourceContentHash: string;
   title: string;
   specVersion: string;
+  // The location the candidate was fetched from, present only when it differs
+  // from the accepted displaySource; promotion adopts it with the bytes
+  displaySource?: string | undefined;
 };
 
 export type CacheMeta = {
@@ -103,6 +106,7 @@ const zCandidate = z.strictObject({
   sourceContentHash: zContentHash,
   title: z.string().max(TEXT_MAX),
   specVersion: z.string().max(TEXT_MAX),
+  displaySource: z.string().min(1).max(DISPLAY_SOURCE_MAX).optional(),
 });
 
 // A strict object, not a loose one: an unknown key means the file was written

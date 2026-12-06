@@ -17,7 +17,8 @@ export type ErrorReason =
   | 'base_url_unresolved'
   | 'spec_http_401_403'
   | 'spec_external_ref'
-  | 'filter_no_selector';
+  | 'filter_no_selector'
+  | 'candidate_source_unconfirmed';
 
 // One failing location of a spec, for `--json` output (issue #131)
 export type ErrorLocation = { readonly path: string; readonly messages: readonly string[] };
@@ -27,6 +28,8 @@ export class OpenapiMcpError extends Error {
   readonly exitCode: ExitCode;
   readonly reason: ErrorReason | undefined;
   readonly errors: readonly ErrorLocation[] | undefined;
+  // The location `cache promote --source` must name (candidate_source_unconfirmed)
+  readonly source: string | undefined;
 
   constructor(
     code: string,
@@ -34,6 +37,7 @@ export class OpenapiMcpError extends Error {
     exitCode: ExitCode,
     reason?: ErrorReason,
     errors?: readonly ErrorLocation[],
+    source?: string,
   ) {
     super(message);
     this.name = 'OpenapiMcpError';
@@ -41,6 +45,7 @@ export class OpenapiMcpError extends Error {
     this.exitCode = exitCode;
     this.reason = reason;
     this.errors = errors;
+    this.source = source;
   }
 }
 
@@ -100,6 +105,7 @@ export type RenderedError = {
   exitCode: ExitCode;
   message: string;
   errors?: readonly ErrorLocation[];
+  source?: string;
   stack?: string;
 };
 
@@ -111,6 +117,7 @@ export const renderError = (err: unknown, opts: { verbose: boolean }): RenderedE
       exitCode: err.exitCode,
       message: err.message,
       ...(err.errors === undefined ? {} : { errors: err.errors }),
+      ...(err.source === undefined ? {} : { source: err.source }),
       ...(opts.verbose && err.stack !== undefined ? { stack: err.stack } : {}),
     };
   }

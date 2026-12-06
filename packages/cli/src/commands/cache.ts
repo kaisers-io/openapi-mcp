@@ -18,13 +18,17 @@ import { wrapAction } from '../output.ts';
 import { resolveSpecHeaders, SPEC_BASIC_AUTH_HELP } from '../spec-headers.ts';
 import {
   CACHE_DISPLAY_MAX,
+  candidateFields,
+  candidateSourceLines,
   clearAllNamespaces,
   collect,
   entryDisplayLines,
   globalOptsOf,
   layoutForId,
   layoutForSpec,
+  promoteOutput,
   rootOf,
+  withPromoteCommand,
 } from './cache-target.ts';
 import type { CommandRegistrar } from './registry.ts';
 
@@ -187,9 +191,7 @@ const registerRefresh: CommandRegistrar = (program, ctx, state) => {
           displaySource: result.displaySource,
           acceptedContentHash: meta?.acceptedContentHash ?? '',
           // The nested member on disk, flattened for the output envelope
-          ...(meta?.candidate === undefined
-            ? {}
-            : { candidateContentHash: meta.candidate.contentHash }),
+          ...candidateFields(meta?.candidate),
         };
         const humanLines = [
           `refreshed ${sanitizeSpecText(data.displaySource, CACHE_DISPLAY_MAX)} (${data.cacheStatus})`,
@@ -198,6 +200,7 @@ const registerRefresh: CommandRegistrar = (program, ctx, state) => {
           meta?.candidate === undefined
             ? `  candidate: none${data.cacheStatus === 'revalidated' ? ' — the spec is unchanged' : ''}`
             : `  candidate: ${meta.candidate.contentHash} (run "openapi-mcp cache promote" to accept)`,
+          ...candidateSourceLines('  ', meta?.candidate?.displaySource),
         ];
         return {
           data,
@@ -216,6 +219,7 @@ const registerPromote: CommandRegistrar = (program, ctx, state) => {
     .requiredOption('--spec <url|file>', 'OpenAPI spec source, JSON or YAML')
     .option('--cache-key <name>', 'cache namespace label')
     .option('--hash <digest>', 'pin the promotion to this candidate content hash')
+    .option('--source <url>', 'confirm the location of a candidate fetched from another location')
     .action(async (cmdOpts) => {
       const opts = globalOptsOf(program);
       state.exitCode = await wrapAction(ctx, opts, async () => {
@@ -224,19 +228,13 @@ const registerPromote: CommandRegistrar = (program, ctx, state) => {
         const expectedHash =
           cmdOpts.hash === undefined ? undefined : parseContentHash(cmdOpts.hash);
         const layout = layoutForSpec(ctx, cmdOpts.spec, cmdOpts.cacheKey);
-        const promoted = await promoteCandidate(
-          layout,
-          ctx.cacheFs,
-          ctx.now(),
-          expectedHash === undefined ? {} : { expectedHash },
+        const promoted = await withPromoteCommand(cmdOpts, () =>
+          promoteCandidate(layout, ctx.cacheFs, ctx.now(), {
+            ...(expectedHash === undefined ? {} : { expectedHash }),
+            ...(cmdOpts.source === undefined ? {} : { expectedSource: cmdOpts.source }),
+          }),
         );
-        return {
-          data: { id: layout.namespace, acceptedContentHash: promoted.promotedHash },
-          humanLines: [
-            `promoted candidate ${promoted.promotedHash} to the accepted baseline`,
-            `  entry: ${layout.namespace}`,
-          ],
-        };
+        return promoteOutput(layout.namespace, promoted);
       });
     });
 };
