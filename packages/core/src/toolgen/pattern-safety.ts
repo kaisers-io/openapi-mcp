@@ -218,13 +218,14 @@ const isJavaScriptPattern = (pattern: string): boolean => {
   }
 };
 
-// JavaScript and RE2 case-fold an inline `(?i:...)` group differently: `\b`
-// and `\B` around U+017F, `\P{Lu}`, U+212A and U+1E9E all give different
-// answers (`^(?i:ſ\b)$` matches "ſ" in the client and not on the server). So a
-// pattern that turns `i` on in an inline modifier group is not enforced.
-const INLINE_IGNORE_CASE_RE = /^\(\?[a-z]*i[a-z]*(?:-[a-z]*)?:/u;
+// No pattern with an inline modifier group (`(?i:`, `(?m:`, `(?s:`, `(?-m:`)
+// is enforced. JavaScript and RE2 give them different meanings: they case-fold
+// `(?i:...)` differently (`^(?i:ſ\b)$` matches "ſ" in the client and not on
+// the server), `(?s:.)` keeps the rewritten `.` above, and `(?m:$)` ends a line
+// at `\r` only in JavaScript. The quantifier checks above do not model them.
+const INLINE_MODIFIER_RE = /^\(\?[a-z-]+:/u;
 
-const hasInlineIgnoreCase = (pattern: string): boolean => {
+const hasInlineModifier = (pattern: string): boolean => {
   let index = 0;
   while (index < pattern.length) {
     const char = pattern[index];
@@ -232,7 +233,7 @@ const hasInlineIgnoreCase = (pattern: string): boolean => {
       index = skipEscape(pattern, index);
     } else if (char === '[') {
       index = skipClass(pattern, index);
-    } else if (char === '(' && INLINE_IGNORE_CASE_RE.test(pattern.slice(index, index + 12))) {
+    } else if (char === '(' && INLINE_MODIFIER_RE.test(pattern.slice(index, index + 12))) {
       return true;
     } else {
       index += 1;
@@ -243,7 +244,7 @@ const hasInlineIgnoreCase = (pattern: string): boolean => {
 
 export const isEnforceablePattern = (pattern: string): boolean =>
   isJavaScriptPattern(pattern) &&
-  !hasInlineIgnoreCase(pattern) &&
+  !hasInlineModifier(pattern) &&
   !hasNestedQuantifier(pattern) &&
   !hasAmbiguousSequence(pattern) &&
   compileRe2Pattern(pattern) !== undefined;

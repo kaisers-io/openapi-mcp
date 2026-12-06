@@ -47,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A pagination hint is checked for a secret in its next link as received.** The server scans
   the next link of a `Link` header or a JSON:API `links.next`, literally and decoded, as it does
   for forwarded headers. On a hit `pagination.next` is `null`.
+- **A response `pattern` with any inline modifier group (`(?m:...)`, `(?s:...)`, `(?-m:...)`) is
+  no longer in the output schema**, as for `(?i:...)` already. The field description ends with
+  `Pattern (not enforced): <pattern>`, so the server and the client keep accepting the same values.
 
 ### Changed
 
