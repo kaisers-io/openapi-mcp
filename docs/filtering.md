@@ -42,8 +42,9 @@ The rules:
   operationId, tool name or tag, `*` matches any characters, `/` included. There is no escape
   for a literal `*`.
 - `method:` takes one method and no wildcard. A method other than the standard ones must be
-  declared by the spec (OpenAPI 3.2 `additionalOperations`). `OPTIONS`, `TRACE`, `CONNECT` and
-  `TRACK` are never exposed and cannot be named.
+  declared by an operation of a path in the spec (OpenAPI 3.2 `additionalOperations`); a
+  webhook declares none. `OPTIONS`, `TRACE`, `CONNECT` and `TRACK` are never exposed and cannot
+  be named.
 - `route:` is the method, exactly one space, and a path glob.
 - A path glob starts with `/` or `*`. It matches the spec's path template as written
   (`/orders/{orderId}`), not the URL of a request.
@@ -292,6 +293,12 @@ widens what an agent can do, so decide it deliberately.
 An excluded concrete path inside an exposed template, such as `GET /items/export` under
 `GET /items/{id}`, is not reported. That one URL is the other operation: the server refuses
 `getItem` with `id: "export"`, and every other id works.
+
+## Patterns that select less than they seem to
+
+| Configuration | What happens | Why | Fix |
+|---|---|---|---|
+| `--deny "method:*"` or `--deny "route:* /**"` | startup stops with `a "method:" filter pattern names *, which is not a standard method and no operation in the spec declares` (exit 2), for every spec | `*` is not a wildcard in a method: the server compares the method exactly, so the pattern would deny nothing | `--deny "path:/**"` to deny every operation, or one `--deny` per method, such as `--deny "method:delete"` |
 
 ## Migrating from the earlier syntax
 

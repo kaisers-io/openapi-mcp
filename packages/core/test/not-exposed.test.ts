@@ -10,6 +10,7 @@ import {
   notExposedSummary,
   parseFilterPattern,
   publicOmission,
+  selectUnsupportedParameterOptIn,
 } from '../src/index.ts';
 import type { FilterPattern } from '../src/index.ts';
 
@@ -218,5 +219,35 @@ describe('an omitted method that is not upper case', () => {
     expect(() =>
       applyFilters(named, [], patterns('route:SEARCH /lookup'), undefined, spec.omitted),
     ).toThrow('names SEARCH, which is not a standard method');
+  });
+});
+
+// A webhook is omitted, but it is no operation of a path and declares no
+// method: `method:*` stays a usage error for every pattern flag
+describe('a webhook of the spec', () => {
+  const document = {
+    openapi: '3.1.0',
+    info: { title: 'Shop', version: '1' },
+    paths: {
+      '/orders': {
+        get: { operationId: 'listOrders', responses: ok },
+        delete: { operationId: 'deleteOrders', responses: ok },
+      },
+    },
+    webhooks: { orderCreated: { post: { responses: ok } } },
+  };
+
+  it('declares no method for any pattern flag', () => {
+    const spec = normalizeSpec(document, '3.1');
+    const named = assignToolNames(spec.operations);
+    const message = 'names *, which is not a standard method and no operation in the spec declares';
+    for (const raw of ['method:*', 'route:* /**']) {
+      expect(() =>
+        applyFilters(named, patterns('path:/**'), patterns(raw), undefined, spec.omitted),
+      ).toThrow(message);
+      expect(() => selectUnsupportedParameterOptIn(named, patterns(raw), spec)).toThrow(message);
+      const tools = buildTools(named, { reservedHeaders: new Set(), openapiVersion: '3.1' });
+      expect(() => applyOutputSchemaOptOut(tools.tools, patterns(raw), spec)).toThrow(message);
+    }
   });
 });

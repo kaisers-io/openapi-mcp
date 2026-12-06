@@ -50,6 +50,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A response `pattern` with any inline modifier group (`(?m:...)`, `(?s:...)`, `(?-m:...)`) is
   no longer in the output schema**, as for `(?i:...)` already. The field description ends with
   `Pattern (not enforced): <pattern>`, so the server and the client keep accepting the same values.
+- **A `method:` or `route:` pattern that names a method no operation declares is refused for
+  every spec.** `--deny "method:*"` and `--deny "route:* /**"` stop the start with a usage
+  error, as documented: only an operation of a path can declare a method. The same
+  holds for `--omit-unsupported-parameters`, `--deep-object-indices` and
+  `--omit-output-schema`. To deny every operation, use `--deny "path:/**"`.
 
 ### Changed
 
