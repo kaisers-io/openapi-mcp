@@ -390,6 +390,25 @@ describe('runScript — the report stays bounded and the host stays up', () => {
     expect(seen).toStrictEqual(['x'.repeat(128)]);
   });
 
+  it('refuses an operation name with a NUL instead of sending it cut short', async () => {
+    const seen: string[] = [];
+    const record: NestedCall = (name) => {
+      seen.push(name);
+      return Promise.resolve({ ok: false, error: 'unknown operation' });
+    };
+    const report = await run(
+      `String.prototype.includes = () => false;
+      try { await api.call('getThing\\u0000x', {}); } catch (error) { return error.message; }`,
+      record,
+    );
+    expect(report).toStrictEqual({
+      ok: true,
+      result: 'operation name invalid: an api.call() name cannot contain U+0000',
+      calls: [],
+    });
+    expect(seen).toStrictEqual([]);
+  });
+
   it('cuts the error text in the worker, so only the cut text reaches the host', async () => {
     const worker = new Worker(new URL('../src/server/code/worker.ts', import.meta.url), {
       workerData: { code: "throw new Error('z'.repeat(3e6));", limits: LIMITS },

@@ -190,9 +190,9 @@ such tasks.
 | Programs running at once in one server | 4 |
 
 A call past the call limit, the name limit, the argument limit or the received-data limit fails
-with an error that names the limit, and the program can catch it and go on. Operation names are
-shorter than 128 characters (JavaScript's `length`). A call with a longer name is refused before
-it is sent, so it never appears in `calls`. A program past the time or memory limit ends. A
+with an error that names the limit, and the program can catch it and go on. A call with a name
+over 128 characters (JavaScript's `length`), or with a NUL character (U+0000) in it, is refused
+before it is sent, so it never appears in `calls`. A program past the time or memory limit ends. A
 result past 50 KB fails the whole program. The server cuts an error text to 8,192 characters. The
 values are fixed.
 

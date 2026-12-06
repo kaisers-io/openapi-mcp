@@ -106,16 +106,23 @@ for (const handle of [host, hostCall, hostLog]) {
 }
 
 // Runs before the script, in its own scope: the only globals it adds are
-// `api` and `console`, and the host functions are reachable only through them
+// `api` and `console`, and the host functions are reachable only through them.
+// It keeps the built-ins it uses before the script can replace them. A name
+// leaves QuickJS as a C string, which ends at a NUL, so a name with one is
+// refused here rather than sent cut short.
 const prelude = `(() => {
   const host = globalThis.__host;
   delete globalThis.__host;
   const stringify = JSON.stringify;
   const parse = JSON.parse;
+  const apply = Reflect.apply;
+  const includes = String.prototype.includes;
+  const Failure = Error;
   const text = (value) => (typeof value === 'string' ? value : stringify(value) ?? String(value));
   globalThis.api = Object.freeze({
     call: async (name, args) => {
       if (typeof name !== 'string') throw new TypeError('api.call(name, args): name must be a string');
+      if (apply(includes, name, ['\\u0000'])) throw new Failure('operation name invalid: an api.call() name cannot contain U+0000');
       return parse(await host.call(name, args === undefined ? undefined : stringify(args)));
     },
   });
