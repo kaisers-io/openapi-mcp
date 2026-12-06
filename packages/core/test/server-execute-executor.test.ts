@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
-import { describe, expect, it, vi } from 'vitest';
+import { assert, describe, expect, it, vi } from 'vitest';
 import { Response, fetch as undiciFetch } from 'undici';
 import { z } from 'zod';
 import { pinnedRequest } from '../src/http/pinned-dispatcher.ts';
@@ -449,7 +449,9 @@ describe('createExecutor — header assembly', () => {
       body: sent,
     }).formData();
     expect(form.get('note')).toBe('n');
-    expect(await (form.get('file') as File).text()).toBe('hi');
+    const file = form.get('file');
+    assert.instanceOf(file, File);
+    expect(await file.text()).toBe('hi');
   });
 
   it('rejects a tool argument whose header name collides with a reserved header (defensive re-check)', async () => {

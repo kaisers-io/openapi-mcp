@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 import { buildRequest } from '../src/index.ts';
 import type { OutboundBudgets, RequestMapper } from '../src/index.ts';
 
@@ -1245,7 +1245,8 @@ describe('buildRequest — multipart/form-data body (kaisers-io/openapi-mcp-arch
     const form = await parse(built);
     expect(form.get('note')).toBe('hi there');
     expect(form.get('count')).toBe('3');
-    const file = form.get('file') as File;
+    const file = form.get('file');
+    assert.instanceOf(file, File);
     expect(file.type).toBe('application/octet-stream');
     expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([0, 1, 2, 255]);
   });
@@ -1280,7 +1281,8 @@ describe('buildRequest — multipart/form-data body (kaisers-io/openapi-mcp-arch
     };
     const built = ok(buildRequest(typed, 'post', '/upload', { file: 'AAEC/w==' }, budgets));
     const form = await parse(built);
-    const file = form.get('file') as File;
+    const file = form.get('file');
+    assert.instanceOf(file, File);
     expect(file.type).toBe('image/png');
   });
 
@@ -1316,7 +1318,8 @@ describe('buildRequest — multipart/form-data body (kaisers-io/openapi-mcp-arch
     const form = await parse(built);
     expect(JSON.parse(form.get('metadata') as string)).toStrictEqual(metadata);
     expect(form.get('note')).toBe('hi');
-    const file = form.get('file') as File;
+    const file = form.get('file');
+    assert.instanceOf(file, File);
     expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([0, 1, 2, 255]);
     expect(
       err(buildRequest(withJson, 'post', '/upload', { file: 'AA==', metadata: [1] }, budgets)),
@@ -1343,7 +1346,8 @@ describe('buildRequest — multipart/form-data body (kaisers-io/openapi-mcp-arch
       buildRequest(mapper, 'post', '/upload', { file: bytes.toString('base64') }, large),
     );
     const form = await parse(built);
-    const file = form.get('file') as File;
+    const file = form.get('file');
+    assert.instanceOf(file, File);
     expect(file.size).toBe(bytes.byteLength);
   });
 });

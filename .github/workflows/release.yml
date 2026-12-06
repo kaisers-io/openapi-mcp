@@ -35,7 +35,7 @@ jobs:
       # `package-manager-cache: false` makes "no cache" explicit: setup-node auto-enables caching when
       # package.json's packageManager is npm (it is pnpm today, so nothing is cached yet) — this keeps a
       # future packageManager change from silently turning a cache on in the release pipeline.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .node-version, package-manager-cache: false }
       - name: Guard — tag matches packages/cli/package.json version
         # `github.ref_name` is attacker-controlled text once the repo is public (anyone who can push a
@@ -249,7 +249,7 @@ jobs:
       # No git operation follows, so the token is not persisted into .git/config.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           # See the verify job: never let setup-node turn on a dependency cache in the release pipeline.
@@ -310,7 +310,7 @@ jobs:
       # Only scripts/smoke-cli.sh is used from the checkout; nothing is built.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .node-version, package-manager-cache: false }
       - name: Wait until the registry serves this version
         # npm reports "may take a few minutes to become available" after a publish (about 2 minutes

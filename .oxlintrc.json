@@ -245,6 +245,18 @@
       "files": ["**/*.test.ts"],
       "plugins": ["vitest"],
       "rules": {
+        // Off: the padding-around-* rules (oxlint 1.96) demand a blank line
+        // around every expect group and hook. Blank lines are layout, which
+        // oxfmt owns; turning them on would rewrite over 4,000 test lines
+        // without changing what a test checks.
+        "vitest/padding-around-all": "off",
+        "vitest/padding-around-expect-groups": "off",
+        "vitest/padding-around-describe-blocks": "off",
+        "vitest/padding-around-before-each-blocks": "off",
+        "vitest/padding-around-before-all-blocks": "off",
+        "vitest/padding-around-after-each-blocks": "off",
+        "vitest/padding-around-after-all-blocks": "off",
+        "vitest/padding-around-test-blocks": "off",
         // "vitest/prefer-called-once" and "vitest/prefer-called-times"
         // directly contradict each other for a `toHaveBeenCalledTimes(1)`
         // call site (one demands `toHaveBeenCalledOnce()`, the other

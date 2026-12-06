@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The CLI bundles undici 8.14.1**, which fixes thirteen vulnerabilities. Most sit in its
+  redirect, retry and cache interceptors, its cache stores and its proxy agents; openapi-mcp uses
+  none of them and sends its requests through a plain `Agent`. The release also fixes a crash of
+  the `stream()` API and the unlimited replay of a request that an HTTP/2 origin holds back.
+- **The skills run MCP Inspector 2.18.0** instead of 2.15.0 when they reproduce a problem or test
+  a Windows credential setup.
+
 ## [0.12.2] - 2026-11-21
 
 ### Changed
