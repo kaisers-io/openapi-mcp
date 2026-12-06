@@ -294,7 +294,8 @@ checks:
     JavaScript's, so the server writes them out as JavaScript's sets of characters. A pattern
     with an inline modifier group (`(?i:...)`, `(?m:...)`, `(?s:...)`, `(?-m:...)`) is not
     enforced: the two engines case-fold `(?i:...)` differently (`\b` around `ſ`, `\P{Lu}`, `K`
-    U+212A, `ẞ`) and treat line ends under `(?m:...)` and `(?s:...)` differently.
+    U+212A, `ẞ`), and the server and the client treat line ends under `(?m:...)` and
+    `(?s:...)` differently.
   - In request schemas (tool inputs) the server shows `pattern` and `format` to the model in
     the input schema but never runs them, so they cost no CPU here.
   - In response schemas the server enforces `format` with the checks of ajv-formats. A client

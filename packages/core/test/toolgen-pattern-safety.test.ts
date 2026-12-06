@@ -633,7 +633,6 @@ describe('response patterns with an inline ignore-case group', () => {
 
   it.each([
     [String.raw`\bword\b`, true],
-    [String.raw`^(?s-i:x)\b`, false],
     // `(?i:` inside a class and after an escaped backslash is a literal
     [String.raw`[(?i:]\b`, true],
     [String.raw`\\(?i`, false],
@@ -648,8 +647,11 @@ describe('response patterns with an inline modifier group', () => {
   it.skipIf(!modifiersParse)('differ between the two engines', () => {
     // oxlint-disable-next-line prefer-regex-literals -- a literal with a modifier group is a syntax error on Node 22, before skipIf runs
     const js = (pattern: string, value: string): boolean => new RegExp(pattern, 'u').test(value);
-    const re2 = (pattern: string, value: string): boolean | undefined =>
-      compileRe2Pattern(pattern)?.matches(value);
+    const re2 = (pattern: string, value: string): boolean => {
+      const compiled = compileRe2Pattern(pattern);
+      expect(compiled).toBeDefined();
+      return (compiled as NonNullable<typeof compiled>).matches(value);
+    };
     expect(js('^(?s:.)$', '\n')).not.toBe(re2('^(?s:.)$', '\n'));
     expect(js(String.raw`^a(?m:$)\r$`, 'a\r')).not.toBe(re2(String.raw`^a(?m:$)\r$`, 'a\r'));
   });
@@ -661,6 +663,7 @@ describe('response patterns with an inline modifier group', () => {
     '^(?m:a+)(?m:a+)b$',
     '^(?s:.)$',
     String.raw`^(?m:^a$)$`,
+    String.raw`^(?s-i:x)\b`,
     '^(?m:[a-z]+)-[0-9]+$',
   ])('does not enforce %s', (pattern) => {
     expect(isEnforceablePattern(pattern)).toBe(false);
