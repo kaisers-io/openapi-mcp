@@ -52,6 +52,10 @@ Every defense below comes on top of this requirement. None of them replaces it.
   | Operations in the document | 4,096 |
   | One summary or description | 4,096 characters, then truncated with a marker |
 
+  A YAML spec must not repeat a key in one mapping. Keys compare as the names they become in
+  the parsed document, so `200` and `"200"` are the same key, and a key must be a plain value,
+  not a list, a mapping or an alias. The check takes time linear in the number of keys.
+
   Every `$ref` must resolve and stay inside the document. A `$ref` to another document is a
   hard failure for the whole spec. A spec that breaks any of these budgets fails before the
   server writes it to the cache. The text limit is the exception: a longer summary or

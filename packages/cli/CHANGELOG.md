@@ -90,6 +90,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The skills run MCP Inspector 2.18.0** instead of 2.15.0 when they reproduce a problem or test
   a Windows credential setup.
 
+### Fixed
+
+- **The duplicate-key check of a YAML spec takes time linear in the number of keys of a
+  mapping.** A repeated key is still refused, now also when two keys become the same name in the
+  parsed document, such as `200` and `"200"`. A key that is a list, a mapping or an alias is
+  refused with `Map keys must be scalars`. JSON specs are not affected.
+
 ## [0.12.2] - 2026-11-21
 
 ### Changed

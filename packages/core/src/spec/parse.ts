@@ -1,4 +1,5 @@
-import { parseDocument } from 'yaml';
+import { LineCounter, isNode, isScalar, parseDocument, visit } from 'yaml';
+import type { Document } from 'yaml';
 import { validationError } from '../errors.ts';
 import type { OpenapiMcpError } from '../errors.ts';
 import { SPEC_BUDGETS } from './budgets.ts';
@@ -67,14 +68,58 @@ const combinedError = (
   );
 };
 
+// Duplicate keys are checked here, with one Set per mapping, so the check stays
+// linear in the number of keys. Keys compare as the property names toJS makes of them (null becomes ''), so
+// 200 and "200" count as one key, as they do in the parsed object. A key that
+// is not a plain scalar (a collection or an alias) is refused: OpenAPI keys are
+// strings, and toJS would turn it into a property that could collide unseen.
+const checkKeys = (
+  doc: Document.Parsed,
+  lines: LineCounter,
+  jsonError: unknown,
+  withSource: boolean,
+): void => {
+  visit(doc, {
+    Map(_key, map) {
+      const seen = new Set<string>();
+      for (const { key } of map.items) {
+        const name = isScalar(key) ? String(key.value ?? '') : undefined;
+        if (name === undefined || seen.has(name)) {
+          const { line, col } = lines.linePos(isNode(key) ? (key.range?.[0] ?? 0) : 0);
+          const rule = name === undefined ? 'scalars' : 'unique';
+          // Shaped like a YAMLParseError, so a parse error without the source
+          // still names the code and the position (and nothing of the text).
+          const problem = Object.assign(
+            new Error(`Map keys must be ${rule} at line ${line}, column ${col}`),
+            {
+              code: name === undefined ? 'NON_STRING_KEY' : 'DUPLICATE_KEY',
+              linePos: [{ line, col }],
+            },
+          );
+          throw combinedError(jsonError, problem, withSource);
+        }
+        seen.add(name);
+      }
+    },
+  });
+};
+
 const parseAsYaml = (text: string, jsonError: unknown, withSource: boolean): unknown => {
   // Fail-closed YAML: parseDocument surfaces unresolved tags as warnings and
-  // duplicate keys / multi-doc streams as errors; parse() would only warn
-  const doc = parseDocument(text, { schema: 'core', version: '1.2', uniqueKeys: true });
+  // multi-doc streams as errors; parse() would only warn. Duplicate keys are
+  // checked by checkKeys
+  const lineCounter = new LineCounter();
+  const doc = parseDocument(text, {
+    schema: 'core',
+    version: '1.2',
+    uniqueKeys: false,
+    lineCounter,
+  });
   const firstProblem = doc.errors[0] ?? doc.warnings[0];
   if (firstProblem !== undefined) {
     throw combinedError(jsonError, firstProblem, withSource);
   }
+  checkKeys(doc, lineCounter, jsonError, withSource);
   try {
     return doc.toJS({ maxAliasCount: SPEC_BUDGETS.maxYamlAliases });
   } catch (error) {
