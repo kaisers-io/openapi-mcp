@@ -77,6 +77,13 @@ export const pathReadings = (path: string): readonly string[] => {
   ];
 };
 
+// Text compared regardless of case, which may only add a refusal. Lower case
+// alone misses what an upstream that compares in upper case folds (`ſ` and
+// `s`, `ı` and `i`): taken through upper case and back, a code point equals
+// every one that equals it in either case. The length can change (`İ`), so
+// compare folded text as a whole, never by index into the original.
+export const foldCase = (text: string): string => text.toLowerCase().toUpperCase().toLowerCase();
+
 // One path segment of a template: literal text and `{param}` placeholders
 export type Token = { literal: string } | { param: true };
 type Segment = readonly Token[];

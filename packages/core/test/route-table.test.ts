@@ -422,6 +422,64 @@ describe('hopAuthorizer', () => {
   });
 });
 
+describe('hopAuthorizer — the base path as written', () => {
+  const table = createRouteTable([route('GET', '/safe'), route('GET', '/denied', false)]);
+  const origin = 'https://api.example.test';
+  const authorizer = (basePath: string, allowOffsite: boolean) =>
+    hopAuthorizer(table, new URL(basePath, origin), routeKey('GET', '/safe'), allowOffsite);
+  const at = (path: string): URL => new URL(path, origin);
+
+  it('puts a path on the API only under the base as written, hex digits in either case', () => {
+    expect(authorizer('/caf%c3%a9', false)(at('/caf%C3%A9/safe'), 'GET', 1)).toBeUndefined();
+    expect(authorizer('/caf%C3%A9', false)(at('/caf%c3%a9/safe'), 'GET', 1)).toBeUndefined();
+    expect(authorizer('/caf%c3%a9', false)(at('/caf%C3%A9/denied'), 'GET', 1)).toBe(
+      'redirect-refused',
+    );
+    expect(authorizer('/api//v1', false)(at('/api//v1/safe'), 'GET', 1)).toBeUndefined();
+    expect(authorizer('/api//v1', false)(at('/api/v1/safe'), 'GET', 1)).toBe('redirect-offsite');
+    // Another reading of the base still refuses with the opt-in
+    expect(authorizer('/api//v1', true)(at('/api/v1/denied'), 'GET', 1)).toBe('redirect-refused');
+    expect(authorizer('/api//v1', true)(at('/api/v1/safe'), 'GET', 1)).toBeUndefined();
+  });
+});
+
+// Matching regardless of case folds through upper case too, as an upstream
+// that compares in upper case does, and only ever to refuse
+describe('hopAuthorizer — case folds beyond lower case', () => {
+  const table = createRouteTable([
+    route('GET', '/items/{id}'),
+    route('GET', '/items/export', false),
+    route('GET', '/items/link', false),
+    route('GET', '/items/list', false),
+    route('GET', '/denied', false),
+  ]);
+  const origin = 'https://api.example.test';
+  const authorizer = (basePath: string, allowOffsite: boolean) =>
+    hopAuthorizer(table, new URL(basePath, origin), routeKey('GET', '/items/{id}'), allowOffsite);
+  const at = (path: string): URL => new URL(path, origin);
+
+  it('refuses an operation path in a spelling that folds to an excluded one', () => {
+    const strict = authorizer('/api', false);
+    // The long s (ſ) and the Kelvin sign
+    expect(strict(at('/api/items/li%C5%BFt'), 'GET', 1)).toBe('redirect-refused');
+    expect(strict(at('/api/items/li%C5%BFt'), 'GET', 0)).toBe('route-refused');
+    expect(strict(at('/api/items/lin%E2%84%AA'), 'GET', 1)).toBe('redirect-refused');
+    expect(strict(at('/api/items/7'), 'GET', 1)).toBeUndefined();
+  });
+
+  it('refuses a base path in a spelling that folds to it, also when the fold changes length', () => {
+    const lenient = authorizer('/api', true);
+    // The dotless i (ı)
+    expect(lenient(at('/ap%C4%B1/items/export'), 'GET', 1)).toBe('redirect-refused');
+    expect(lenient(at('/ap%C4%B1/items/7'), 'GET', 1)).toBeUndefined();
+    expect(authorizer('/api', false)(at('/ap%C4%B1/items/7'), 'GET', 1)).toBe('redirect-offsite');
+    // İ folds to two code units: the rest of the path still lines up
+    const dotted = authorizer('/%C4%B0d', true);
+    expect(dotted(at('/i%CC%87D/denied'), 'GET', 1)).toBe('redirect-refused');
+    expect(dotted(at('/i%CC%87D/items/7'), 'GET', 1)).toBeUndefined();
+  });
+});
+
 // Review of #40: an upstream may decode an encoded separator, resolve the dot
 // segments that decoding produces, take `\` as a separator, or decode the base
 // path before routing. Every such reading counts, but only to refuse.
