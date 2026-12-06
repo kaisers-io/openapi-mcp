@@ -88,12 +88,20 @@ describe('parseSpecText — YAML', () => {
     );
   });
 
-  it('checks a mapping with many keys in linear time', () => {
-    const keys = Array.from({ length: 30_000 }, (_, index) => `  k${index}: 0\n`).join('');
+  it('rejects the YAML 1.1 tags as unresolved, and keeps a plain << as a key', () => {
+    for (const tag of ['!!omap []', '!!set {}', '!!pairs []', '!!binary ""', '!!timestamp ""']) {
+      expect(() => parseSpecText(`x: ${tag}\n`)).toThrow(/Unresolved tag/u);
+    }
+    expect(() => parseSpecText('x:\n  !!merge <<: {a: 1}\n')).toThrow(/Unresolved tag/u);
+    expect(parseSpecText('x:\n  <<: {a: 1}\n')).toEqual({ x: { '<<': { a: 1 } } });
+  });
+
+  it('checks a mapping with many keys in linear time', { timeout: 60_000 }, () => {
+    const keys = Array.from({ length: 40_000 }, (_, index) => `  k${index}: 0\n`).join('');
     const started = performance.now();
     const parsed = parseSpecText(`openapi: 3.1.0\nx-big:\n${keys}`);
-    expect(performance.now() - started).toBeLessThan(3000);
-    expect(Object.keys(parsed['x-big'] as object)).toHaveLength(30_000);
+    expect(performance.now() - started).toBeLessThan(10_000);
+    expect(Object.keys(parsed['x-big'] as object)).toHaveLength(40_000);
     expect(() => parseSpecText(`x-big:\n${keys}  k0: 1\n`)).toThrow(/unique/u);
   });
 

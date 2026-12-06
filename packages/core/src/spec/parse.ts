@@ -68,11 +68,11 @@ const combinedError = (
   );
 };
 
-// Duplicate keys are checked here, with one Set per mapping, so the check stays
-// linear in the number of keys. Keys compare as the property names toJS makes of them (null becomes ''), so
-// 200 and "200" count as one key, as they do in the parsed object. A key that
-// is not a plain scalar (a collection or an alias) is refused: OpenAPI keys are
-// strings, and toJS would turn it into a property that could collide unseen.
+// Duplicate keys are checked here, with one Set per mapping, so the check stays linear in the
+// number of keys. Keys compare as the property names toJS makes of them (null becomes ''), so
+// 200 and "200" count as one key, as they do in the parsed object. A key that is not a plain
+// scalar (a collection or an alias) is refused: OpenAPI keys are strings, and toJS would turn it
+// into a property that could collide unseen.
 const checkKeys = (
   doc: Document.Parsed,
   lines: LineCounter,
@@ -107,12 +107,15 @@ const checkKeys = (
 const parseAsYaml = (text: string, jsonError: unknown, withSource: boolean): unknown => {
   // Fail-closed YAML: parseDocument surfaces unresolved tags as warnings and
   // multi-doc streams as errors; parse() would only warn. Duplicate keys are
-  // checked by checkKeys
+  // checked by checkKeys. resolveKnownTags: false leaves the YAML 1.1 tags
+  // (!!omap, !!set, !!pairs, !!binary, !!timestamp, !!merge) unresolved, so they
+  // fail as unknown tags: OpenAPI limits tags to the JSON schema ruleset
   const lineCounter = new LineCounter();
   const doc = parseDocument(text, {
     schema: 'core',
     version: '1.2',
     uniqueKeys: false,
+    resolveKnownTags: false,
     lineCounter,
   });
   const firstProblem = doc.errors[0] ?? doc.warnings[0];

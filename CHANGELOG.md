@@ -95,7 +95,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The duplicate-key check of a YAML spec takes time linear in the number of keys of a
   mapping.** A repeated key is still refused, now also when two keys become the same name in the
   parsed document, such as `200` and `"200"`. A key that is a list, a mapping or an alias is
-  refused with `Map keys must be scalars`. JSON specs are not affected.
+  refused with `Map keys must be scalars`. The YAML 1.1 tags `!!omap`, `!!set`, `!!pairs`,
+  `!!binary`, `!!timestamp` and `!!merge` are refused as `Unresolved tag`, because OpenAPI limits
+  YAML tags to the JSON schema ruleset. JSON specs are not affected.
 
 ## [0.12.2] - 2026-11-21
 

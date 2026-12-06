@@ -54,7 +54,9 @@ Every defense below comes on top of this requirement. None of them replaces it.
 
   A YAML spec must not repeat a key in one mapping. Keys compare as the names they become in
   the parsed document, so `200` and `"200"` are the same key, and a key must be a plain value,
-  not a list, a mapping or an alias. The check takes time linear in the number of keys.
+  not a list, a mapping or an alias. The check takes time linear in the number of keys. Tags
+  are limited to YAML's JSON schema ruleset, as OpenAPI requires: the YAML 1.1 tags `!!omap`,
+  `!!set`, `!!pairs`, `!!binary`, `!!timestamp` and `!!merge` fail as unresolved tags.
 
   Every `$ref` must resolve and stay inside the document. A `$ref` to another document is a
   hard failure for the whole spec. A spec that breaks any of these budgets fails before the
