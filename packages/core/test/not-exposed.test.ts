@@ -222,8 +222,8 @@ describe('an omitted method that is not upper case', () => {
   });
 });
 
-// `*` in a method is never a wildcard, and no spec makes it one: a webhook,
-// an additionalOperations key `*`, exposed or omitted, changes nothing
+// `*` in a method is never a wildcard, and no spec makes it one: specs that
+// declare methods in different ways all get the same refusal
 describe('a wildcard in the method of a pattern', () => {
   const base = (openapi: string, extra: Record<string, unknown>) => ({
     openapi,

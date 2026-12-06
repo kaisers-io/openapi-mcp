@@ -297,7 +297,7 @@ An excluded concrete path inside an exposed template, such as `GET /items/export
 
 | Configuration | What happens | Why | Fix |
 |---|---|---|---|
-| `--deny "method:*"` or `--deny "route:* /**"` | startup stops with `a "method:" filter pattern takes one method and no wildcard; write "path:/**" for every operation, or one pattern per method, such as "method:delete"` (`"route:"` for a route; exit 2), for every spec; the same for any `*` in the method, such as `method:DEL*` | `*` is not a wildcard in a method: the server compares the method exactly, so the pattern would deny nothing | `--deny "path:/**"` to deny every operation, or one `--deny` per method, such as `--deny "method:delete"` |
+| `--deny "method:*"` or `--deny "route:* /**"` | startup stops with `a "method:" filter pattern takes one method and no wildcard; write "path:/**" for every operation, or one pattern per method, such as "method:delete"` (`"route:"` for a route; exit 2), for every spec; the same for any `*` in the method, such as `method:DEL*` | `*` is not a wildcard in a method: the server compares the method exactly, so the pattern would not deny every operation | `--deny "path:/**"` to deny every operation, or one `--deny` per method, such as `--deny "method:delete"` |
 
 ## Migrating from the earlier syntax
 
