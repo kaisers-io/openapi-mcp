@@ -32,10 +32,34 @@ const checkDepth = (root: unknown, maxDepth: number): void => {
   }
 };
 
-const combinedError = (jsonError: unknown, yamlProblem: unknown): OpenapiMcpError => {
-  const yamlMessage = yamlProblem instanceof Error ? yamlProblem.message : String(yamlProblem);
+// Without the source (`withSource` false): the parsers quote the text around
+// the error, and with a spec credential set that text may hold it in a form
+// no check reads (a partial escape, a character the display removes). The
+// YAML error code and position stay; the JSON message is mostly the excerpt.
+const yamlDetail = (problem: unknown, withSource: boolean): string => {
+  if (withSource) {
+    return problem instanceof Error ? problem.message : String(problem);
+  }
+  const { code, linePos } = problem as {
+    code?: unknown;
+    linePos?: { line: number; col: number }[];
+  };
+  const at = linePos?.[0];
+  const position = at === undefined ? '' : ` at line ${at.line}, column ${at.col}`;
+  return `${typeof code === 'string' ? code : 'parse error'}${position}`;
+};
+
+const combinedError = (
+  jsonError: unknown,
+  yamlProblem: unknown,
+  withSource: boolean,
+): OpenapiMcpError => {
+  const yamlMessage = yamlDetail(yamlProblem, withSource);
   if (jsonError === undefined) {
     return validationError(`spec is not valid YAML: ${yamlMessage}`);
+  }
+  if (!withSource) {
+    return validationError(`spec is neither valid JSON nor valid YAML (${yamlMessage})`);
   }
   const jsonMessage = jsonError instanceof Error ? jsonError.message : String(jsonError);
   return validationError(
@@ -43,13 +67,13 @@ const combinedError = (jsonError: unknown, yamlProblem: unknown): OpenapiMcpErro
   );
 };
 
-const parseAsYaml = (text: string, jsonError: unknown): unknown => {
+const parseAsYaml = (text: string, jsonError: unknown, withSource: boolean): unknown => {
   // Fail-closed YAML: parseDocument surfaces unresolved tags as warnings and
   // duplicate keys / multi-doc streams as errors; parse() would only warn
   const doc = parseDocument(text, { schema: 'core', version: '1.2', uniqueKeys: true });
   const firstProblem = doc.errors[0] ?? doc.warnings[0];
   if (firstProblem !== undefined) {
-    throw combinedError(jsonError, firstProblem);
+    throw combinedError(jsonError, firstProblem, withSource);
   }
   try {
     return doc.toJS({ maxAliasCount: SPEC_BUDGETS.maxYamlAliases });
@@ -60,11 +84,11 @@ const parseAsYaml = (text: string, jsonError: unknown): unknown => {
     if (error instanceof ReferenceError) {
       throw validationError(`spec exceeds the YAML alias budget of ${SPEC_BUDGETS.maxYamlAliases}`);
     }
-    throw combinedError(jsonError, error);
+    throw combinedError(jsonError, error, withSource);
   }
 };
 
-const parseJsonFirst = (text: string): unknown => {
+const parseJsonFirst = (text: string, withSource: boolean): unknown => {
   try {
     return JSON.parse(text);
   } catch (jsonError) {
@@ -72,16 +96,16 @@ const parseJsonFirst = (text: string): unknown => {
       throw jsonError;
     }
     // Flow-style YAML also starts with "{" — try YAML before failing
-    return parseAsYaml(text, jsonError);
+    return parseAsYaml(text, jsonError, withSource);
   }
 };
 
-const parseTextOrThrow = (text: string, sniffed: string): unknown => {
+const parseTextOrThrow = (text: string, sniffed: string, withSource: boolean): unknown => {
   try {
     return sniffed.startsWith('{') || sniffed.startsWith('[')
-      ? parseJsonFirst(text)
+      ? parseJsonFirst(text, withSource)
       : // oxlint-disable-next-line unicorn/no-useless-undefined -- parseAsYaml's jsonError is a required (non-optional) parameter; dropping the argument changes call arity and fails to type-check (TS2554)
-        parseAsYaml(text, undefined);
+        parseAsYaml(text, undefined, withSource);
   } catch (error) {
     if (error instanceof RangeError) {
       // V8 recursion limit hit before the depth budget below could run
@@ -91,13 +115,17 @@ const parseTextOrThrow = (text: string, sniffed: string): unknown => {
   }
 };
 
-export const parseSpecText = (raw: string): Record<string, unknown> => {
+// `withSource: false` leaves the source text out of a parse error
+export const parseSpecText = (
+  raw: string,
+  { withSource = true }: { withSource?: boolean } = {},
+): Record<string, unknown> => {
   const text = stripBom(raw);
   const sniffed = text.trimStart();
   if (sniffed === '') {
     throw validationError('spec document is empty');
   }
-  const parsed = parseTextOrThrow(text, sniffed);
+  const parsed = parseTextOrThrow(text, sniffed, withSource);
   checkDepth(parsed, SPEC_BUDGETS.maxParseDepth);
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw validationError('spec root must be a JSON/YAML object');

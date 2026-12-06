@@ -135,9 +135,13 @@ checks:
   `user:password` and the password, each from 8 characters. Each part is matched as written
   and JSON-escaped, and from 8 characters also Base64-, Base64url- and percent-encoded. The spec
   text is read as written, with JSON escapes and markup entities decoded, and as tool output
-  shows it, without invisible characters and link targets. The check runs on the fetched text
-  before it is parsed, so no parse or validation error can quote such a part either; a value
-  of 8 or more characters, and its derived parts, are also redacted from those errors.
+  shows it, without invisible characters and link targets, with line breaks as spaces. A part
+  of 16 or more digits also matches a number of the same value. The check runs on the fetched
+  text before it is parsed and on the parsed document before validation, so validation and
+  `$ref` errors cannot quote such a part. A parse error comes before the second check: with a
+  spec credential set, it gives the YAML error code and position and leaves out the spec text.
+  Every error from loading the spec has parts of 8 or more characters redacted, and is
+  withheld whole when a readable form of it still shows one.
 - Only a part of 16 or more characters refuses the spec. A shorter part, such as a placeholder
   password, is too short to tell from ordinary spec text: the spec is served with a warning
   that names the header, never the value. Every `--spec-header-env` value counts as a secret,

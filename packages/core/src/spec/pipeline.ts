@@ -173,10 +173,11 @@ const enforceOperationBudget = (spec: NormalizedSpec): void => {
 // credential, can never reach the disk. The
 // validated document itself is what gets cached: it is the
 // source's own size, where its dereferenced form was 15-30x larger.
-// The spec credential is checked on the text before anything parses it, so a
-// parse error cannot quote it, and on the parsed document before validation,
-// so no validation or $ref error can (what JSON and YAML escapes spell is only
-// readable there). Errors still pass the redactor on the way out.
+// The spec credential is checked on the text before anything parses it, and
+// on the parsed document before validation, so no validation or $ref error
+// can quote it (what JSON and YAML escapes spell is only readable there). A
+// parse error comes before that check, so with a spec credential set it
+// leaves out the source text. Errors still pass the redactor on the way out.
 const processSpecText = async (
   text: string,
   specHeaders: readonly ResolvedHeader[],
@@ -184,7 +185,7 @@ const processSpecText = async (
 ): Promise<ProcessedSpec> => {
   try {
     checkSpecCredentialText(text, specHeaders);
-    const parsed = parseSpecText(text);
+    const parsed = parseSpecText(text, { withSource: specHeaders.length === 0 });
     checkSpecCredential(parsed, specHeaders, warnings);
     const validated = await validateSpecDocument(parsed);
     checkRefs(validated.document);

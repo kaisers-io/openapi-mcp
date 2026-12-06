@@ -14,10 +14,6 @@ const INVISIBLE_FORMAT = String.raw`\u200B\u2060-\u2064\u206A-\u206F\uFEFF\u{E00
 
 const CONTROL_AND_BIDI_RE = new RegExp(`[${CONTROL_AND_BIDI}${INVISIBLE_FORMAT}]`, 'gu');
 
-// Whether sanitizing removes anything from a text but whitespace. Non-global,
-// like the one below, so .test() keeps no lastIndex between calls.
-export const HAS_STRIPPED_RE = new RegExp(`[${CONTROL_AND_BIDI}${INVISIBLE_FORMAT}]`, 'u');
-
 // Non-global, so .test() keeps no lastIndex between calls
 const HAS_CONTROL_OR_BIDI_RE = new RegExp(`[${CONTROL_AND_BIDI}]`, 'u');
 
@@ -41,7 +37,16 @@ export const hasControlOrBidi = (value: unknown): boolean => {
 };
 
 // All ECMAScript line terminators plus tab collapse to a single space
-const WHITESPACE_RUN_RE = /[\t\r\n\u2028\u2029]+/gu;
+const COLLAPSED_WHITESPACE = String.raw`\t\r\n\u2028\u2029`;
+const WHITESPACE_RUN_RE = new RegExp(`[${COLLAPSED_WHITESPACE}]+`, 'gu');
+
+// Whether sanitizeSpecText changes a text (other than trimming its ends):
+// whitespace it collapses, or a character it removes. Non-global, so .test()
+// keeps no lastIndex between calls.
+export const CHANGED_BY_SANITIZING_RE = new RegExp(
+  `[${COLLAPSED_WHITESPACE}${CONTROL_AND_BIDI}${INVISIBLE_FORMAT}]`,
+  'u',
+);
 
 // Line terminators that must survive as structure in multi-line display output
 const LINE_BREAK_RE = /\r\n|\r|\u2028|\u2029/gu;

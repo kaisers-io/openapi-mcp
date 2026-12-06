@@ -148,8 +148,11 @@ describe('a spec that holds the spec credential', () => {
   });
 
   it.each([
-    ['an invisible character inside it', `Example: shop-spec-​key-4f7d2a9c1e`],
-    ['an escaped invisible character inside it', String.raw`Example: shop-spec-​key-4f7d2a9c1e`],
+    ['an invisible character inside it', `Example: shop-spec-\u200Bkey-4f7d2a9c1e`],
+    [
+      'an escaped invisible character inside it',
+      String.raw`Example: shop-spec-\u200Bkey-4f7d2a9c1e`,
+    ],
     [
       'a markdown link around a part of it',
       'Example: shop-[spec](https://docs.example.com)-key-4f7d2a9c1e',
@@ -257,5 +260,102 @@ describe('a spec that holds a short spec credential', () => {
     expect(later.cacheStatus).toBe('stale');
     expect(later.warnings.join('\n')).toContain('[redacted]');
     expect(later.warnings.join('\n')).not.toContain(password);
+  });
+
+  it('is redacted from the warning of a failed refresh that cannot be parsed', async () => {
+    const split = TOKEN.replace('-', '-\u200B');
+    const fs = memoryCacheFs();
+    const fetcher = sequenceFetcher([
+      spec('Lists orders.'),
+      `openapi: 3.1.0\ninfo: {title: ${split}\n`,
+    ]);
+    await runSpecPipeline(specUrl, opts(), deps(fs, fetcher));
+    const later = await runSpecPipeline(specUrl, opts({ nowMs: 10_000_000 }), deps(fs, fetcher));
+    expect(later.cacheStatus).toBe('stale');
+    expect(shown(later.warnings.join('\n'))).not.toContain('spec-key-4f7d2a9c1e');
+  });
+});
+
+// The text as a terminal shows it: invisible characters removed, escapes read
+const shown = (text: string): string =>
+  text
+    .replaceAll('\u200B', '')
+    .replaceAll(/\\u(?<hex>[0-9a-f]{4})/giu, (_all, hex: string) =>
+      String.fromCodePoint(Number.parseInt(hex, 16)),
+    )
+    .replaceAll(/\\x(?<hex>[0-9a-f]{2})/giu, (_all, hex: string) =>
+      String.fromCodePoint(Number.parseInt(hex, 16)),
+    );
+
+describe('a spec that cannot be parsed', () => {
+  it.each([
+    [
+      'YAML with an invisible character inside it',
+      `openapi: 3.1.0\ninfo: {title: ${TOKEN.replace('-', '-\u200B')}\n`,
+    ],
+    [
+      'JSON with part of it escaped',
+      String.raw`{"openapi": "3.1.0", "info": {"title": "shop\u002dspec-key-4f7d2a9c1e" ] }`,
+    ],
+    [
+      'YAML with part of it escaped',
+      `openapi: 3.1.0\ninfo: {title: "shop\\x2dspec-key-4f7d2a9c1e" ] }\n`,
+    ],
+  ])('never quotes the credential: %s', async (_name, body) => {
+    const error = await failure(body);
+    expect(error).toMatchObject({ code: 'validation' });
+    expect(shown(JSON.stringify(error.message))).not.toContain('spec-key-4f7d2a9c1e');
+  });
+
+  it('still quotes the source without a spec credential', async () => {
+    const fetched = deps(memoryCacheFs(), sequenceFetcher(['openapi: 3.1.0\ninfo: {title: x\n']));
+    const run = runSpecPipeline(
+      specUrl,
+      { ...opts(), specHeaders: [], cacheKey: undefined },
+      fetched,
+    );
+    const error = await rejection(run);
+    expect(error.message).toContain('info: {title: x');
+  });
+});
+
+describe('the forms tool output shows', () => {
+  it('refuses a value with a space that a line break in a description spells', async () => {
+    // 16 characters with the space; the part after it is too short alone
+    const value = 'shop key-1234567';
+    const error = await failure(spec('Use shop\nkey-1234567 here.'), value);
+    expect(error.message).toContain('header "Authorization"');
+  });
+});
+
+describe('a long all-digit credential', () => {
+  const digits = '12345678901234567891';
+  const numeric = JSON.stringify({
+    openapi: '3.1.0',
+    info: { title: 'Shop', version: '1.0.0' },
+    paths: {
+      '/orders': {
+        get: {
+          operationId: 'listOrders',
+          parameters: [{ name: 'q', in: 'query', schema: { type: 'integer', example: 1 } }],
+          responses: { '200': { description: 'ok' } },
+        },
+      },
+    },
+  }).replace('"example":1', '"example":1.2345678901234567e19');
+
+  it('is refused as a number that rounds to it', async () => {
+    const error = await failure(numeric, digits);
+    expect(error.message).toContain('header "Authorization"');
+  });
+
+  it('is refused as a number in a cached document', async () => {
+    const fs = memoryCacheFs();
+    const fetcher = sequenceFetcher([numeric]);
+    await runSpecPipeline(specUrl, { ...opts(), specHeaders: [] }, deps(fs, fetcher));
+    const error = await rejection(
+      runSpecPipeline(specUrl, opts({ value: digits }), deps(fs, fetcher)),
+    );
+    expect(error.message).toContain('header "Authorization"');
   });
 });

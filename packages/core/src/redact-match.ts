@@ -5,6 +5,13 @@
 // A half-open [start, end) range of a matched needle in the scanned value.
 export type Span = readonly [number, number];
 
+// A JSON number can echo a secret made of digits, in any spelling
+// (`987654321`, `9.87654321e8`). One longer than a double holds is rounded
+// (98765432109876543211 reads back as 98765432109876540000), so such needles
+// are matched by value: the values a number is compared with.
+export const longDigitValuesOf = (needles: Iterable<string>): Set<number> =>
+  new Set([...needles].filter((text) => /^\d{16,}$/u.test(text)).map(Number));
+
 // Why not only one `includes`/`split` per needle, as redact.ts did before:
 // its derived needles (auth-scheme credentials, decoded Basic parts, more
 // encodings) multiply the needle count (worst case ~27 per registered

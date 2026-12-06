@@ -868,6 +868,35 @@ describe('tools command — cache and ttl', () => {
     expect(output).not.toContain(token);
   });
 
+  it.each([
+    ['tools', ['tools']],
+    ['tools --json', ['--json', 'tools']],
+    ['check', ['check']],
+  ])(
+    '%s: a spec that cannot be parsed never shows the --spec-header-env value',
+    async (_name, command) => {
+      const token = 'shop-spec-key-4f7d2a9c1e';
+      const specText = `openapi: 3.1.0\ninfo: {title: ${token.replace('-', '-\u200B')} ] }\n`;
+      const fetcher = (() =>
+        Promise.resolve(new Response(specText))) as unknown as CliContext['fetcher'];
+      const { lines, errLines, ctx } = fileCtx({ fetcher, env: { SPEC_TOKEN: `Bearer ${token}` } });
+      const code = await run(ctx, [
+        'node',
+        'openapi-mcp',
+        ...command,
+        '--spec',
+        'https://api.example.com/openapi.json',
+        '--spec-header-env',
+        'Authorization=SPEC_TOKEN',
+        '--trust-spec-updates',
+      ]);
+      expect(code).toBe(EXIT.VALIDATION);
+      const output = [...lines, ...errLines].join('\n').replaceAll('\u200B', '');
+      expect(output).toContain('not valid YAML');
+      expect(output).not.toContain(token);
+    },
+  );
+
   // --allow-private-network threads through parseSpecPipelineArgs into the
   // pipeline options exactly like the other nine flags, but nothing in this
   // file exercised it before the tools.ts -> spec-options.ts extraction — a
