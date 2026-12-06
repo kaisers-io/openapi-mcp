@@ -71,11 +71,13 @@ const budgets: OutboundBudgets = {
 const buildToolSnapshot = (
   ops: readonly NamedOperation[],
   defaultResponseIsError = false,
+  projection = false,
 ): ServerSnapshot => {
   const built = buildTools(ops, {
     reservedHeaders: SYSTEM_HEADERS,
     openapiVersion: '3.1',
     defaultResponseIsError,
+    ...(projection ? { projection } : {}),
   });
   return buildSnapshot(built, {
     spec: { title: 't', specVersion: '1', omitted: [] },
@@ -1435,6 +1437,7 @@ describe('createExecutor — pagination hints', () => {
   // Standard Base64 carries '+', which a query string reads as a space
   const PLUS_SECRET = 'example+token/not+a+secret==';
   const AMP_SECRET = 'example&token-not-a-secret';
+  const SPACE_SECRET = 'sample pass+not a secret';
   const listReposOp: NamedOperation = {
     toolName: 'listRepos',
     operation: {
@@ -1521,14 +1524,15 @@ describe('createExecutor — pagination hints', () => {
     op: NamedOperation,
     response: () => Response,
     args: Record<string, unknown>,
+    projection = false,
   ) => {
-    const snapshot = buildToolSnapshot([op]);
+    const snapshot = buildToolSnapshot([op], false, projection);
     const tool = snapshot.toolsByName[op.toolName] as SnapshotTool;
     const { deps, calls } = recordingTransport(response);
     const executor = createExecutor(
       baseConfig({
         validators: validatorsFor(snapshot),
-        redactor: createRedactor([SECRET, PLUS_SECRET, AMP_SECRET]),
+        redactor: createRedactor([SECRET, PLUS_SECRET, AMP_SECRET, SPACE_SECRET]),
       }),
       deps,
     );
@@ -1634,6 +1638,19 @@ describe('createExecutor — pagination hints', () => {
       }
     },
   );
+
+  it.each([
+    ['part of a secret percent-encoded', PLUS_SECRET.replace('e', '%65')],
+    ['a secret with a space and a plus', SPACE_SECRET.replaceAll(' ', '%20')],
+  ])('withholds a hint whose Link carries %s', async (_label, sent) => {
+    const { outcome } = await call(
+      listReposOp,
+      page(`<https://api.example.test/orgs/acme/repos?sort=${sent}>; rel="next"`),
+      { org: 'acme' },
+    );
+    expect(nextOf(outcome)).toBeNull();
+    expect(JSON.stringify(outcome)).not.toMatch(/example token|sample pass/u);
+  });
 
   it('withholds a text hint that carries a secret as markup entities', async () => {
     const { outcome } = await call(
@@ -1984,6 +2001,18 @@ describe('createExecutor — pagination hints', () => {
     const next = nextOf(outcome);
     expect(next).toEqual({ page: { size: 2, after: 'eyJpZCI6Mn0' } });
     expect(acceptedAsInput(tool, next)).toBe(true);
+  });
+
+  it('withholds a JSON:API links.next hint with a secret, also when _fields leaves the link out', async () => {
+    const { outcome } = await call(
+      jsonApiDocOp(cursored),
+      jsonApiDoc({ next: `/articles?page[size]=2&page[after]=${PLUS_SECRET}` }),
+      { page: { size: 2 }, _fields: ['/data'] },
+      true,
+    );
+    expect(outcome.isError).toBe(false);
+    expect(nextOf(outcome)).toBeNull();
+    expect(JSON.stringify(outcome)).not.toContain('example token');
   });
 
   it('reads a JSON:API 1.1 link object (links.next.href)', async () => {

@@ -571,7 +571,7 @@ The server finds the next page in this order:
    structured result (an output schema), so a text-only result gets only the `Link` hint.
 
 A hint that the tool's own input schema would reject becomes `null`. So does a hint whose
-`Link` header holds a registered secret ([Security](security.md)).
+next link holds a registered secret ([Security](security.md)).
 
 ## Timeouts, concurrency and retries
 

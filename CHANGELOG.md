@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A pagination hint is checked for a secret in the `Link` header as sent.** The server scans
   the `Link` header and the hint built from it, literally and decoded, as it does for forwarded
   headers. On a hit `pagination.next` is `null`.
+- **A pagination hint is checked for a secret in its next link as received.** The server scans
+  the next link of a `Link` header or a JSON:API `links.next`, literally and decoded, as it does
+  for forwarded headers. On a hit `pagination.next` is `null`.
 
 ### Changed
 

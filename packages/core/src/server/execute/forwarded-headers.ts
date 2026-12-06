@@ -1,3 +1,4 @@
+import { unescape } from 'node:querystring';
 import { parseLinkHeader, parseRetryAfter } from '../../http/response-headers.ts';
 import type { LinkValue } from '../../http/response-headers.ts';
 import type { Redactor } from '../../redact.ts';
@@ -18,6 +19,7 @@ export type PageInput = {
   // Which documented response this is (JSON:API body links, pagination.ts).
   status: number;
   contentType?: string;
+  secretIn?: (url: string) => boolean;
 };
 
 // Turns the transport's captured response headers into what a tool result
@@ -164,8 +166,9 @@ const leaks = (redactor: Redactor, value: unknown): boolean =>
 
 // Binds a paginated tool's hint callback to one successful response (its
 // parsed Link header and URL), and withholds any hint that would echo a
-// registered secret into the next call's arguments. The hint holds the
-// decoded query, so the header is scanned as sent too.
+// registered secret into the next call's arguments. A next URL (Link header
+// or JSON:API body) is checked as received and percent-decoded with `+` kept,
+// since the hint reads its query form-decoded (`+` as a space).
 export const pageHinter = (
   paginate: (input: PageInput) => PageHint,
   redactor: Redactor,
@@ -179,7 +182,6 @@ export const pageHinter = (
   }
   const linkHeader = headers['link'];
   const links = linkHeader === undefined ? undefined : (parseLinkHeader(linkHeader) ?? []);
-  const linkLeaks = linkHeader !== undefined && leaks(redactor, linkHeader);
   return (data) => {
     const hint = paginate({
       ...(links === undefined ? {} : { links }),
@@ -187,8 +189,9 @@ export const pageHinter = (
       ...(data === undefined ? {} : { data }),
       status,
       ...(contentType === undefined ? {} : { contentType }),
+      secretIn: (url) => leaks(redactor, [url, unescape(url)]),
     });
-    return linkLeaks || leaks(redactor, hint) ? { next: NO_NEXT_PAGE } : hint;
+    return hasSecret(redactor, hint) ? { next: NO_NEXT_PAGE } : hint;
   };
 };
 
