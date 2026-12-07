@@ -49,10 +49,11 @@ changes one server entry in an MCP host. The user may not know the flags or the 
    absolute file paths: a project `.npmrc` or a copy installed in the project can change the
    registry, the latest version or what `npx` runs. One command may run in the project
    directory, to show which registry the project sets (for a scope, `@<scope>:registry` in
-   place of `registry`). It prints only the scheme, host and port of the URL:
+   place of `registry`). It prints only the scheme, host and port of the URL, and fails with
+   npm's own message when npm refuses to print the value:
 
    ```sh
-   npm config get registry --offline --no-update-notifier | sed -E -e 's|^(https?://)([^/?#]*@)?([^/?#]*).*$|\1\3|' -e t -e 's|.*|(not an http or https URL)|'
+   r=$(npm config get registry --offline --no-update-notifier) && printf '%s' "$r" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let o="(not an http or https URL)";try{const u=new URL(s.trim());if(u.protocol==="http:"||u.protocol==="https:")o=u.origin}catch{}console.log(o)})'
    ```
 
 8. Never widen `--allow` or turn off a protection to make an error go away. Promoting or

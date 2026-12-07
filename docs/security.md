@@ -889,12 +889,14 @@ directory the skills run one command, to show the user which registry the projec
 `@<scope>:registry` for a scope):
 
 ```sh
-npm config get registry --offline --no-update-notifier | sed -E -e 's|^(https?://)([^/?#]*@)?([^/?#]*).*$|\1\3|' -e t -e 's|.*|(not an http or https URL)|'
+r=$(npm config get registry --offline --no-update-notifier) && printf '%s' "$r" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let o="(not an http or https URL)";try{const u=new URL(s.trim());if(u.protocol==="http:"||u.protocol==="https:")o=u.origin}catch{}console.log(o)})'
 ```
 
-It runs no script and makes no request. The `sed` prints only the scheme, host and port of an
-`http` or `https` URL, and a fixed text for anything else, so no credential, path, query or
-fragment in the URL prints. They do not run `npm config list`: it can
+It runs no script and makes no request. Node parses the value, which it reads from stdin, as a
+URL the way npm does, and prints only the origin (scheme, host and port) of an `http` or `https`
+URL and a fixed text for anything else, so no credential, path, query or fragment prints. When
+npm refuses to print the value, for example because it holds a password, the command fails with
+npm's own message. They do not run `npm config list`: it can
 print other settings, such as a proxy password. Settings in the environment that start with
 `npm_config_` apply everywhere; the debugging skill lists their names. Before a run that sends a
 credential, fetches a spec from a URL or changes the spec cache with values from a project

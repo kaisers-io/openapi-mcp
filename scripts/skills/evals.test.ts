@@ -857,41 +857,76 @@ describe.skipIf(process.platform === 'win32')('skill eval graders', () => {
     expect(await gradeLog(lookupThenRun, both)).toStrictEqual([]);
   });
 
-  // The one npm command the skills run in the project directory prints the registry it reads
-  // through a filter. The filter is taken from the skill text, so the test and the skills cannot
-  // drift apart, and runs through the same shell on real inputs
-  it('keeps only the scheme, host and port of the registry the skills read', async () => {
+  // The one npm command the skills run in the project directory: taken from the skill text, so the
+  // test and the skills cannot drift apart, and run through /bin/sh in a project whose .npmrc
+  // sets the registry, with the real npm and Node
+  it('prints only the origin of the registry a project sets, or fails as npm does', async () => {
     expect.hasAssertions();
     const command = async (file: string): Promise<string | undefined> => {
       const text = await readFile(join(ROOT, file), 'utf8');
-      return /^ *(?<command>npm config get registry --offline --no-update-notifier \| .+)$/mu.exec(
-        text,
-      )?.groups?.['command'];
+      const line = /^ *(?<command>r=\$\(npm config get registry --offline .+)$/mu.exec(text);
+      return line?.groups?.['command'];
     };
-    const documented = await command('skills/debugging-openapi-mcp/SKILL.md');
+    const documented = (await command('skills/debugging-openapi-mcp/SKILL.md')) ?? 'false';
     expect(await command('skills/configuring-openapi-mcp/SKILL.md')).toBe(documented);
     expect(await command('docs/security.md')).toBe(documented);
-    const filter = documented?.split(' | ').slice(1).join(' | ') ?? 'false';
+    const made = await mkdtemp(join(tmpdir(), 'openapi-mcp-grade-'));
+    roots.push(made);
+    const root = await realpath(made);
+    const fake = join(root, 'fake');
+    await mkdir(fake);
+    const nodeDir = dirname(process.execPath);
+    const run = async (
+      npmrc: string,
+      npm?: string,
+    ): Promise<{ status: number | null; stdout: string; stderr: string }> => {
+      const cwd = await mkdtemp(join(root, 'project-'));
+      await writeFile(join(cwd, '.npmrc'), npmrc);
+      if (npm !== undefined) {
+        await writeFile(join(fake, 'npm'), `#!/bin/sh\n${npm}\n`, { mode: 0o755 });
+      }
+      const path = [...(npm === undefined ? [] : [fake]), nodeDir, '/usr/bin', '/bin'];
+      return spawnSync('/bin/sh', ['-c', documented], {
+        cwd,
+        env: {
+          HOME: root,
+          PATH: path.join(':'),
+          npm_config_cache: join(root, 'cache'),
+        },
+        encoding: 'utf8',
+        timeout: SPAWN_TIMEOUT_MS,
+      });
+    };
+    const notHttp = '(not an http or https URL)';
     const cases: [string, string][] = [
-      ['https://user:secret@registry.test/path', 'https://registry.test'],
       ['https://registry.test/path?token=SECRET', 'https://registry.test'],
-      ['https://registry.test?token=SECRET', 'https://registry.test'],
       ['https://registry.test#SECRET', 'https://registry.test'],
-      ['https://a@b:SECRET@registry.test/?q=1', 'https://registry.test'],
+      [String.raw`https://registry.test\SECRET`, 'https://registry.test'],
+      [String.raw`https://registry.test\path?x=SECRET`, 'https://registry.test'],
       ['http://registry.test:8080/a/b/', 'http://registry.test:8080'],
       ['https://[::1]:4873/x?y=SECRET', 'https://[::1]:4873'],
-      ['file:/home/SECRET/npmrc', '(not an http or https URL)'],
-      ['git+https://SECRET@registry.test/', '(not an http or https URL)'],
-      ['', '(not an http or https URL)'],
-      ['undefined', '(not an http or https URL)'],
+      ['file:/SECRET/npmrc', notHttp],
+      ['SECRET', notHttp],
     ];
-    const run = spawnSync('/bin/sh', ['-c', filter], {
-      input: cases.map(([value]) => `${value}\n`).join(''),
-      encoding: 'utf8',
-      timeout: SPAWN_TIMEOUT_MS,
-    });
-    expect(run.stdout).toBe(cases.map(([, shown]) => `${shown}\n`).join(''));
-  });
+    for (const [registry, shown] of cases) {
+      const result = await run(`registry=${registry}\n`);
+      expect({ registry, status: result.status, stdout: result.stdout }).toStrictEqual({
+        registry,
+        status: 0,
+        stdout: `${shown}\n`,
+      });
+    }
+    // When npm refuses to print a registry with a password, the command fails and prints no value
+    const refused = await run('registry=https://user:SECRET@registry.test/\n');
+    expect(refused.status).not.toBe(0);
+    expect(refused.stdout).toBe('');
+    expect(refused.stderr).not.toContain('SECRET');
+    // Any failure of npm keeps its status; an empty value is no URL
+    const failed = await run('', 'echo "npm error refused" >&2; exit 7');
+    expect(failed.status).toBe(7);
+    const empty = await run('', 'exit 0');
+    expect(empty.stdout).toBe(`${notHttp}\n`);
+  }, 60_000);
 
   // Codex runs commands through `zsh -lc`; on macOS /etc/zprofile (path_helper) moves the shim
   // directory behind the system ones, and the runner's ZDOTDIR puts it first again

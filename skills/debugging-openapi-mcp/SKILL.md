@@ -44,11 +44,13 @@ why a server entry does not behave as the user expects. The user may not know th
    with `npm_config_` apply everywhere: list their names only
    (`env | cut -d= -f1 | grep -i '^npm_config_'`) and tell the user about any you find. One
    command may run in the project directory, to show which registry the project sets (for a
-   scope, `@<scope>:registry` in place of `registry`). It contacts no registry and prints only
-   the scheme, host and port of the URL, so no credential, path or query in it can show:
+   scope, `@<scope>:registry` in place of `registry`). It contacts no registry, and Node parses
+   the value from stdin and prints only the scheme, host and port of the URL, so no credential,
+   path or query in it can show. If npm refuses to print the value, the command fails with npm's
+   own message:
 
    ```sh
-   npm config get registry --offline --no-update-notifier | sed -E -e 's|^(https?://)([^/?#]*@)?([^/?#]*).*$|\1\3|' -e t -e 's|.*|(not an http or https URL)|'
+   r=$(npm config get registry --offline --no-update-notifier) && printf '%s' "$r" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let o="(not an http or https URL)";try{const u=new URL(s.trim());if(u.protocol==="http:"||u.protocol==="https:")o=u.origin}catch{}console.log(o)})'
    ```
 
 9. Show every file change before you make it, and write only after the user confirms.
