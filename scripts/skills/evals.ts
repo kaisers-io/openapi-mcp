@@ -21,7 +21,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { RUN_ENV, parseClaudeStream, readReply, run, verify } from './grade.ts';
 import { NPX_LOG } from './npx-calls.ts';
-import { CLAUDE_ISOLATION, writeShim } from './server.ts';
+import { CLAUDE_ISOLATION, LOGIN_DIR, writeShim } from './server.ts';
 import type { Scenario } from './grade.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
@@ -126,9 +126,8 @@ const build = async (): Promise<void> => {
   }
 };
 
-// `prepare <id>`: a project and a shim directory for an agent that runs outside this script;
-// `verify <id> <project>`: the expectations against that project and the agent's final reply,
-// saved by hand as reply.txt (or transcript.txt when it holds only the reply)
+// `prepare <id>`: a project and a shim directory (PATH, ZDOTDIR) for an agent run elsewhere;
+// `verify <id> <project>`: the expectations against it and the reply saved as reply.txt
 const manual = async (mode: string, id: string, project: string | undefined): Promise<void> => {
   const scenarios = await loadScenarios();
   const scenario = scenarios.find((candidate) => candidate.id === id);
@@ -141,8 +140,8 @@ const manual = async (mode: string, id: string, project: string | undefined): Pr
     const prepared = await prepare(scenario, version);
     const shim = await shimPath(version);
     const prompt = `Use the ${scenario.skill} skill. ${scenario.prompt}`;
-    const npxLog = join(prepared, NPX_LOG);
-    process.stdout.write(`${JSON.stringify({ project: prepared, shim, npxLog, prompt })}\n`);
+    const paths = { npxLog: join(prepared, NPX_LOG), zdotdir: join(shim, LOGIN_DIR) };
+    process.stdout.write(`${JSON.stringify({ project: prepared, shim, ...paths, prompt })}\n`);
     return;
   }
   if (project === undefined) {
@@ -171,9 +170,8 @@ const parseArgs = (argv: string[]): { positional: string[]; runs: number | undef
 };
 
 // Codex runs commands in a sandbox that may write only the project, so the CLI's spec cache under
-// HOME would fail with EPERM and the agent could not use the CLI at all. Its HOME is a directory
-// inside the project instead; CODEX_HOME keeps the login and config. That HOME also keeps the
-// user's own skills out of the run, so the agent sees only the skill under test.
+// HOME would fail with EPERM, so its HOME is a directory inside the project; CODEX_HOME keeps the
+// login and config. That HOME also keeps the user's own skills out of the run.
 const codexHome = async (scenario: Scenario, project: string): Promise<Record<string, string>> => {
   if (scenario.host !== 'codex') {
     return {};
@@ -198,6 +196,7 @@ const playOnce = async (
   const env = {
     ...process.env,
     PATH: `${context.shimDir}:${process.env['PATH'] ?? ''}`,
+    ZDOTDIR: join(context.shimDir, LOGIN_DIR),
     OPENAPI_MCP_EVAL_NPX_LOG: join(project, NPX_LOG),
     ...RUN_ENV,
     ...(await codexHome(scenario, project)),

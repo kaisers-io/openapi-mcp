@@ -11,7 +11,7 @@
 
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -45,6 +45,9 @@ export interface ServerEntry {
 // runs the real npm, so a registry lookup such as `npm view` is observed too. The shims work only
 // while they come first in PATH: a login shell that resets PATH reaches the real ones, and nothing
 // is recorded.
+// The ZDOTDIR of an eval run, inside the shim directory (writeShim)
+export const LOGIN_DIR = 'zdotdir';
+
 export const writeShim = async (
   dir: string,
   options: { cli: string; version: string; realNpx?: string; realNpm?: string },
@@ -95,6 +98,14 @@ export const writeShim = async (
     ].join('\n'),
   );
   await chmod(shim, 0o755);
+  // A zsh login shell (`zsh -lc`, as Codex runs commands) reads /etc/zprofile, whose macOS
+  // path_helper moves this directory behind the system ones. With ZDOTDIR set to `LOGIN_DIR`,
+  // zsh reads these files instead of the user's own, after /etc/zshenv and /etc/zprofile, so the
+  // shims come first again and the user's shell config stays out of the run.
+  const login = join(dir, LOGIN_DIR);
+  await mkdir(login, { recursive: true });
+  const path = `export PATH="${dir}:$PATH"\n`;
+  await Promise.all(['.zshenv', '.zprofile'].map((name) => writeFile(join(login, name), path)));
   if (options.realNpm !== undefined) {
     const npm = join(dir, 'npm');
     await writeFile(

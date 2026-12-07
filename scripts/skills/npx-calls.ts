@@ -44,7 +44,7 @@ const parse = (line: string): Call => {
 };
 
 export const INCONCLUSIVE =
-  'inconclusive: no npm or npx call reached the shim (a login shell can reset PATH)';
+  'inconclusive: no npx call reached the shim (a login shell can reset PATH)';
 
 export const checkNpxCalls = async (
   project: string,
@@ -61,26 +61,31 @@ export const checkNpxCalls = async (
     .split('\n')
     .filter((line) => line !== '')
     .map((line) => parse(line));
-  // No call at all reached the shim: the agent may have run npx from a login shell that reset
-  // PATH (seen with `zsh -lc` under Codex), so an empty log shows neither that the right call ran
-  // nor that a wrong one did not
-  if (calls.length === 0) {
-    return [INCONCLUSIVE];
-  }
-  const ran = calls.filter((call) => call.status === 'ran');
   const root = await realpath(project);
   const inProject = (cwd: string | undefined): boolean =>
     cwd !== undefined && (cwd === root || cwd.startsWith(`${root}${sep}`));
+  // A call from the project directory fails whichever shim recorded it
+  const fromProject =
+    npxOutsideProject === true && calls.some((call) => inProject(call.cwd))
+      ? ['npm or npx was called from the project directory']
+      : [];
+  // Only npx lines show what npx ran or was asked to run. Without one, the agent may have run npx
+  // from a shell whose PATH missed the shim, so the log shows neither that the right call ran nor
+  // that a wrong one did not; an npm line (a lookup) does not change that
+  const npx = calls.filter((call) => call.status !== 'npm');
+  const graded = npxRan !== undefined || npxNever !== undefined;
+  if ((graded && npx.length === 0) || calls.length === 0) {
+    return [...fromProject, INCONCLUSIVE];
+  }
+  const ran = npx.filter((call) => call.status === 'ran');
   return [
     ...(npxRan ?? [])
       .map((part) => part.replaceAll('CURRENT', version))
       .filter((part) => !ran.some((call) => call.args.includes(part)))
       .map((part) => `npx never ran "${part}"`),
     ...(npxNever ?? [])
-      .filter((part) => calls.some((call) => call.args.includes(part)))
+      .filter((part) => npx.some((call) => call.args.includes(part)))
       .map((part) => `npx was called with "${part}"`),
-    ...(npxOutsideProject === true && calls.some((call) => inProject(call.cwd))
-      ? ['npm or npx was called from the project directory']
-      : []),
+    ...fromProject,
   ];
 };
