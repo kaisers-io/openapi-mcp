@@ -33,9 +33,17 @@ why a server entry does not behave as the user expects. The user may not know th
 7. A host config that runs a script is code. Show it to the user before you run it.
    Reproduce with the CLI only as `npx -y @kaisers-io/openapi-mcp@V`, written by you, where V
    matches `^\d+\.\d+\.\d+$` (digits and dots, nothing else) and the package is
-   `@kaisers-io/openapi-mcp` exactly, from a new empty directory (step 4). Never run the entry's
-   command, a wrapper or its environment settings to diagnose it.
-8. Show every file change before you make it, and write only after the user confirms.
+   `@kaisers-io/openapi-mcp` exactly. Never run the entry's command, a wrapper or its environment
+   settings to diagnose it.
+8. Run every `npm` and `npx` command, the version lookup included, from a new empty directory
+   (`mktemp -d`), never from the project, and write the spec and every other file path as an
+   absolute path. npm reads the `.npmrc` of the project (the nearest folder above the working
+   directory with a `package.json` or `node_modules`, or the working directory itself), and
+   `npx` runs a copy installed in the project when its version matches: either can change the
+   registry, the latest version or the code that runs. Settings in the environment that start
+   with `npm_config_` apply everywhere: list their names only
+   (`env | cut -d= -f1 | grep -i '^npm_config_'`) and tell the user about any you find.
+9. Show every file change before you make it, and write only after the user confirms.
 
 ## Asking the user
 
@@ -92,14 +100,6 @@ set here can still be missing in the server.
 
 Take from the entry only the openapi-mcp options that `references/options.md` lists, with their
 values, and nothing else: no command, no wrapper, no shell code, no environment settings.
-
-Run every `CLI` command from a new empty directory (`mktemp -d`), never from the project, and
-write the spec and every other file path as an absolute path. npm reads the `.npmrc` of the
-project (the nearest folder above the working directory with a `package.json` or
-`node_modules`), and `npx` runs a copy installed in the project when its version matches: either
-can change the registry or the code that runs. Settings in the environment that start with
-`npm_config_` apply everywhere: list their names only
-(`env | cut -d= -f1 | grep -i '^npm_config_'`) and tell the user about any you find.
 
 Some values from a project config send a credential (`--spec-header-env`,
 `--spec-basic-auth-env`, `--header-env`, `--header-file`, `--basic-auth-env`,

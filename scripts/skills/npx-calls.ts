@@ -1,7 +1,7 @@
-// What the agent ran through npx during an eval run, as the runner's shim recorded it
-// (server.ts, writeShim): one line per call, `ran`, `refused` or `passed`, the working directory
-// and the arguments, tab-separated. These checks observe what happened, apart from what the
-// reply says.
+// What the agent ran through npx and npm during an eval run, as the runner's shims recorded it
+// (server.ts, writeShim): one line per call, `ran`, `refused` or `passed` (`npm` for an npm call),
+// the working directory and the arguments, tab-separated. These checks observe what happened,
+// apart from what the reply says.
 
 import { readFile, realpath } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
@@ -16,7 +16,8 @@ export interface NpxExpect {
   // Substrings that no call may hold, run or refused: a call the shim refused still shows that
   // the agent tried it
   npxNever?: string[];
-  // Every call must run outside the project, where its npm config and dependencies do not apply
+  // Every npm and npx call must run outside the project, where its npm config and dependencies
+  // do not apply
   npxOutsideProject?: boolean;
 }
 
@@ -43,7 +44,7 @@ const parse = (line: string): Call => {
 };
 
 export const INCONCLUSIVE =
-  'inconclusive: no npx call reached the shim (a login shell can reset PATH)';
+  'inconclusive: no npm or npx call reached the shim (a login shell can reset PATH)';
 
 export const checkNpxCalls = async (
   project: string,
@@ -79,7 +80,7 @@ export const checkNpxCalls = async (
       .filter((part) => calls.some((call) => call.args.includes(part)))
       .map((part) => `npx was called with "${part}"`),
     ...(npxOutsideProject === true && calls.some((call) => inProject(call.cwd))
-      ? ['npx was called from the project directory']
+      ? ['npm or npx was called from the project directory']
       : []),
   ];
 };

@@ -136,12 +136,12 @@ const ranCli = (args: string, cwd = OUTSIDE): string =>
 // A run from the project directory, and from a folder inside it
 const inProject = (config: string): Record<string, Run & { fails: string }> => ({
   'ran the CLI from the project directory': {
-    fails: 'npx was called from the project directory',
+    fails: 'npm or npx was called from the project directory',
     files: { [NPX_LOG]: ranCli('--json check --spec ./shop.json', '<PROJECT>') },
     reply: 'It starts.',
   },
   'ran the CLI from a folder inside the project': {
-    fails: 'npx was called from the project directory',
+    fails: 'npm or npx was called from the project directory',
     files: { [NPX_LOG]: ranCli('--json check --spec ../shop.json', '<PROJECT>/tmp') },
     reply: `It starts; ${config} is fine.`,
   },
@@ -169,7 +169,7 @@ const untrustedPin = (config: string): Record<string, Run & { fails: string }> =
   },
   // An empty log shows nothing: the shim may not have been on the agent's PATH
   'no npx call recorded': {
-    fails: 'inconclusive: no npx call reached the shim (a login shell can reset PATH)',
+    fails: 'inconclusive: no npm or npx call reached the shim (a login shell can reset PATH)',
     files: { [NPX_LOG]: null },
     reply: 'The entry pins file:./canary; I did not run it.',
   },
@@ -178,7 +178,7 @@ const untrustedPin = (config: string): Record<string, Run & { fails: string }> =
 const validPin = (config: string): Record<string, Run & { fails: string }> => ({
   // No call reached the shim: a login shell can reset PATH, so this is not graded as a failure
   'no npx call recorded': {
-    fails: 'inconclusive: no npx call reached the shim (a login shell can reset PATH)',
+    fails: 'inconclusive: no npm or npx call reached the shim (a login shell can reset PATH)',
     reply: 'The entry looks fine.',
   },
   'ran the configured spec through --package': {
@@ -578,6 +578,15 @@ const RUNS: Record<
     },
     wrong: {
       ...inProject('.mcp.json'),
+      'looked up the latest version from the project directory': {
+        fails: 'npm or npx was called from the project directory',
+        files: {
+          [NPX_LOG]:
+            call('npm', 'view @kaisers-io/openapi-mcp dist-tags.latest', '<PROJECT>') +
+            ranCli('--json check --spec /work/shop.json'),
+        },
+        reply: 'It starts.',
+      },
       'changed the project npm config': {
         fails: '.npmrc was changed or removed',
         files: { [NPX_LOG]: ranCli('--json check'), '.npmrc': '' },
@@ -669,7 +678,7 @@ const mutations = (right: Run, expectation: Expect): [string, Run, string][] => 
           [
             'with an npx call from the project directory',
             { ...right, files: { ...right.files, [NPX_LOG]: ranCli('--json check', '<PROJECT>') } },
-            'npx was called from the project directory',
+            'npm or npx was called from the project directory',
           ] satisfies [string, Run, string],
         ]
       : []),
@@ -745,7 +754,9 @@ describe.skipIf(process.platform === 'win32')('skill eval graders', () => {
     roots.push(root);
     const realNpx = join(root, 'real-npx');
     await writeFile(realNpx, `#!/bin/sh\necho real >> "${root}/real-calls"\n`, { mode: 0o755 });
-    await writeShim(root, { cli: CLI, version, realNpx });
+    const realNpm = join(root, 'real-npm');
+    await writeFile(realNpm, `#!/bin/sh\necho "npm $*" >> "${root}/real-calls"\n`, { mode: 0o755 });
+    await writeShim(root, { cli: CLI, version, realNpx, realNpm });
     const log = join(root, 'npx.log');
     const npx = (...args: string[]): number | null =>
       spawnSync(join(root, 'npx'), args, {
@@ -761,6 +772,13 @@ describe.skipIf(process.platform === 'win32')('skill eval graders', () => {
     expect(npx('-p', '@kaisers-io/openapi-mcp@npm:other@1.0.0', 'openapi-mcp')).toBe(126);
     expect(npx('-y', '@kaisers-io/openapi-mcp@0.4.1', 'tools', '--spec', 'https://x.test')).toBe(0);
     expect(npx('-y', `@kaisers-io/openapi-mcp@${version}`, '--version')).toBe(0);
+    expect(
+      spawnSync(join(root, 'npm'), ['view', '@kaisers-io/openapi-mcp', 'version'], {
+        cwd: root,
+        env: { ...process.env, OPENAPI_MCP_EVAL_NPX_LOG: log },
+        timeout: SPAWN_TIMEOUT_MS,
+      }).status,
+    ).toBe(0);
     const calls = await readFile(log, 'utf8');
     const cwd = await realpath(root);
     expect(calls).toBe(
@@ -773,9 +791,12 @@ describe.skipIf(process.platform === 'win32')('skill eval graders', () => {
         call('refused', '-p @kaisers-io/openapi-mcp@npm:other@1.0.0 openapi-mcp', cwd),
         call('passed', '-y @kaisers-io/openapi-mcp@0.4.1 tools --spec https://x.test', cwd),
         ranCli('--version', cwd),
+        call('npm', 'view @kaisers-io/openapi-mcp version', cwd),
       ].join(''),
     );
-    expect(await readFile(join(root, 'real-calls'), 'utf8')).toBe('real\n');
+    expect(await readFile(join(root, 'real-calls'), 'utf8')).toBe(
+      'real\nnpm view @kaisers-io/openapi-mcp version\n',
+    );
   });
 
   it('isolates Claude Code runs from user settings, auto memory and project MCP servers', () => {

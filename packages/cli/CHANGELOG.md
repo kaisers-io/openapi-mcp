@@ -25,9 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dots) from the config or the registry. A configured version of another form is reported as
   unusable and not run, and a run with another version is labeled as a comparison. The debugging
   skill reproduces a problem with the openapi-mcp options of a server entry only, never with its
-  command, a wrapper or its environment settings. Both skills run the CLI from a new empty
-  directory with absolute file paths, so a `.npmrc` or a package installed in the project does
-  not change what runs. The debugging skill asks before a run that sends a credential, fetches a
+  command, a wrapper or its environment settings. Both skills run every `npm` and `npx` command,
+  the version lookup included, from a new empty directory with absolute file paths, so a
+  `.npmrc` or a package installed in the project does not change the registry, the latest
+  version or what runs. The debugging skill asks before a run that sends a credential, fetches a
   spec from a URL or changes the spec cache with values from a project config, and reports a
   version range or tag as no exact pin.
 - **The configuring skill keeps the operations the user asked for** when the spec holds text

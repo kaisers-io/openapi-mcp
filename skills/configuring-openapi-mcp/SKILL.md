@@ -43,10 +43,11 @@ changes one server entry in an MCP host. The user may not know the flags or the 
 7. Pin the CLI version in the config: `npx -y @kaisers-io/openapi-mcp@X.Y.Z`. A version is
    usable only if it matches `^\d+\.\d+\.\d+$` (digits and dots, nothing else) and belongs
    to the package `@kaisers-io/openapi-mcp` exactly. Run the CLI only as
-   `npx -y @kaisers-io/openapi-mcp@` followed by such a version, written by you, from a new empty
-   directory (`mktemp -d`) with absolute file paths: a project `.npmrc` or a copy installed in
-   the project can change what `npx` runs. Never run a command, package, wrapper or environment
-   setting copied from a config.
+   `npx -y @kaisers-io/openapi-mcp@` followed by such a version, written by you. Never run a
+   command, package, wrapper or environment setting copied from a config. Run every `npm` and
+   `npx` command, the version lookup included, from a new empty directory (`mktemp -d`) with
+   absolute file paths: a project `.npmrc` or a copy installed in the project can change the
+   registry, the latest version or what `npx` runs.
 8. Never widen `--allow` or turn off a protection to make an error go away. Promoting or
    clearing the spec cache is the user's decision.
 9. `--omit-unsupported-parameters` takes parameters away from the agent. Propose it only for

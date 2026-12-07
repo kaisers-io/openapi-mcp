@@ -40,11 +40,14 @@ export interface ServerEntry {
 // an npm alias. The specs checked are the value of each `-p`/`--package` and the first argument
 // that is not an option. Anything else goes to `realNpx`, or fails when there is none. When
 // OPENAPI_MCP_EVAL_NPX_LOG names a file, each call adds a line to it: `ran`, `refused` or `passed`
-// (to `realNpx`), the working directory and the arguments (npx-calls.ts reads it). The shim works only while it comes
-// first in PATH: a login shell that resets PATH reaches the real npx, and nothing is recorded.
+// (to `realNpx`), the working directory and the arguments (npx-calls.ts reads it). With `realNpm`,
+// an `npm` beside it records `npm`, the working directory and the arguments the same way, then
+// runs the real npm, so a registry lookup such as `npm view` is observed too. The shims work only
+// while they come first in PATH: a login shell that resets PATH reaches the real ones, and nothing
+// is recorded.
 export const writeShim = async (
   dir: string,
-  options: { cli: string; version: string; realNpx?: string },
+  options: { cli: string; version: string; realNpx?: string; realNpm?: string },
 ): Promise<void> => {
   const shim = join(dir, 'npx');
   const fallback =
@@ -92,6 +95,20 @@ export const writeShim = async (
     ].join('\n'),
   );
   await chmod(shim, 0o755);
+  if (options.realNpm !== undefined) {
+    const npm = join(dir, 'npm');
+    await writeFile(
+      npm,
+      [
+        '#!/bin/sh',
+        '[ -z "$OPENAPI_MCP_EVAL_NPX_LOG" ] ||',
+        String.raw`  printf 'npm\t%s\t%s\n' "$(pwd -P)" "$*" >> "$OPENAPI_MCP_EVAL_NPX_LOG"`,
+        `exec "${options.realNpm}" "$@"`,
+        '',
+      ].join('\n'),
+    );
+    await chmod(npm, 0o755);
+  }
 };
 
 // What keeps a Claude Code eval run independent of the developer's own setup and of earlier runs.

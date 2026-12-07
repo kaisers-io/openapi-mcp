@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -43,7 +43,7 @@ fsp.lstat = async (path, options) => owned(path, await realLstat(path, options))
 syncBuiltinESMExports();
 `;
 
-type Run = { status: number | null; stderr: string; created: string[] };
+type Run = { status: number | null; stdout: string; stderr: string; created: string[] };
 
 // Runs the stub with a fresh HOME, under umask 022 (the common default) unless a test says
 // otherwise
@@ -72,7 +72,7 @@ const runBin = (
   const created = readFileSync(log, 'utf8').split('\n').filter(Boolean);
   rmSync(log);
   rmSync(preloadFile);
-  return { status: result.status, stderr: result.stderr, created };
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr, created };
 };
 
 const modeOf = (path: string): number => statSync(path).mode & 0o777;
@@ -240,14 +240,29 @@ describe.skipIf(process.platform === 'win32')('spec cache — existing entries',
     );
   }, 60_000);
 
-  it.each([['cache list'], ['cache clear --all'], ['cache unlock --spec PETSTORE --force']])(
-    'refuses %s on an entry of another user and changes nothing',
-    (command) => {
+  // The refusal keeps its own code and message: a cache command must not report it as a failure
+  // to read the cache. `cache` is the cache root, `entry` the namespace, `objects` its objects
+  it.each([
+    ['cache list', 'cache'],
+    ['cache list', 'entry'],
+    ['cache clear --all', 'cache'],
+    ['cache clear --all', 'entry'],
+    ['cache clear --all', 'objects'],
+    ['cache unlock --spec PETSTORE --force', 'entry'],
+  ])(
+    'refuses %s with a %s directory of another user and changes nothing',
+    (command, which) => {
       const { home, ns } = warmHome();
+      const foreign = { cache: dirname(ns), entry: ns, objects: join(ns, 'objects') }[which] ?? ns;
       const args = command.split(' ').map((arg) => (arg === 'PETSTORE' ? petstore : arg));
-      const run = runBin(home, args, { env: { ...off, OPENAPI_MCP_TEST_FOREIGN: ns } });
+      const run = runBin(home, ['--json', ...args], {
+        env: { ...off, OPENAPI_MCP_TEST_FOREIGN: foreign },
+      });
       expect(run.status).toBe(3);
-      expect(run.stderr).toContain(refusal(ns));
+      expect(JSON.parse(run.stdout)).toStrictEqual({
+        ok: false,
+        error: { code: 'untrusted_path', message: refusal(foreign) },
+      });
       expect(readdirSync(ns).toSorted()).toEqual(['meta.json', 'objects']);
     },
     60_000,

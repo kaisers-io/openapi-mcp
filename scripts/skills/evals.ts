@@ -13,9 +13,8 @@
 // scenario. The default is 3 for a full run and 1 when scenario ids are given, for iteration.
 // A run's transcript.txt holds everything the agent printed; the graders read only its final
 // reply (stdout, also saved as reply.txt). The graders live in grade.ts and are tested offline
-// by evals.test.ts. The shim records every npx call of a run in its project (npx-calls.ts), and
-// the pass count of each scenario is split into what the run did (files, configs, npx calls) and
-// what its reply says.
+// by evals.test.ts. Shims record every npm and npx call (npx-calls.ts); each pass count is split
+// into what the run did (files, configs, calls) and what its reply says.
 
 import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -103,10 +102,11 @@ const loadScenarios = async (): Promise<Scenario[]> => {
 };
 
 const shimPath = async (version: string): Promise<string> => {
-  // The npx next to this Node, not the one PATH finds: a version manager's npx shim would
-  // resolve npx through PATH again and reach this shim
+  // The npx and npm next to this Node: a version manager's shim would find these via PATH
   const shimDir = await mkdtemp(join(tmpdir(), 'openapi-mcp-eval-bin-'));
-  await writeShim(shimDir, { cli: BIN, version, realNpx: join(dirname(process.execPath), 'npx') });
+  const node = dirname(process.execPath);
+  const real = { realNpx: join(node, 'npx'), realNpm: join(node, 'npm') };
+  await writeShim(shimDir, { cli: BIN, version, ...real });
   return shimDir;
 };
 
