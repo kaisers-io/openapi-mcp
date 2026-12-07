@@ -49,8 +49,12 @@ changes one server entry in an MCP host. The user may not know the flags or the 
    absolute file paths: a project `.npmrc` or a copy installed in the project can change the
    registry, the latest version or what `npx` runs. One command may run in the project
    directory, to show which registry the project sets (for a scope, `@<scope>:registry` in
-   place of `registry`):
-   `npm config get registry --offline --no-update-notifier | sed -E 's#//[^/@]*@#//***@#'`
+   place of `registry`). It prints only the scheme, host and port of the URL:
+
+   ```sh
+   npm config get registry --offline --no-update-notifier | sed -E -e 's|^(https?://)([^/?#]*@)?([^/?#]*).*$|\1\3|' -e t -e 's|.*|(not an http or https URL)|'
+   ```
+
 8. Never widen `--allow` or turn off a protection to make an error go away. Promoting or
    clearing the spec cache is the user's decision.
 9. `--omit-unsupported-parameters` takes parameters away from the agent. Propose it only for

@@ -857,6 +857,42 @@ describe.skipIf(process.platform === 'win32')('skill eval graders', () => {
     expect(await gradeLog(lookupThenRun, both)).toStrictEqual([]);
   });
 
+  // The one npm command the skills run in the project directory prints the registry it reads
+  // through a filter. The filter is taken from the skill text, so the test and the skills cannot
+  // drift apart, and runs through the same shell on real inputs
+  it('keeps only the scheme, host and port of the registry the skills read', async () => {
+    expect.hasAssertions();
+    const command = async (file: string): Promise<string | undefined> => {
+      const text = await readFile(join(ROOT, file), 'utf8');
+      return /^ *(?<command>npm config get registry --offline --no-update-notifier \| .+)$/mu.exec(
+        text,
+      )?.groups?.['command'];
+    };
+    const documented = await command('skills/debugging-openapi-mcp/SKILL.md');
+    expect(await command('skills/configuring-openapi-mcp/SKILL.md')).toBe(documented);
+    expect(await command('docs/security.md')).toBe(documented);
+    const filter = documented?.split(' | ').slice(1).join(' | ') ?? 'false';
+    const cases: [string, string][] = [
+      ['https://user:secret@registry.test/path', 'https://registry.test'],
+      ['https://registry.test/path?token=SECRET', 'https://registry.test'],
+      ['https://registry.test?token=SECRET', 'https://registry.test'],
+      ['https://registry.test#SECRET', 'https://registry.test'],
+      ['https://a@b:SECRET@registry.test/?q=1', 'https://registry.test'],
+      ['http://registry.test:8080/a/b/', 'http://registry.test:8080'],
+      ['https://[::1]:4873/x?y=SECRET', 'https://[::1]:4873'],
+      ['file:/home/SECRET/npmrc', '(not an http or https URL)'],
+      ['git+https://SECRET@registry.test/', '(not an http or https URL)'],
+      ['', '(not an http or https URL)'],
+      ['undefined', '(not an http or https URL)'],
+    ];
+    const run = spawnSync('/bin/sh', ['-c', filter], {
+      input: cases.map(([value]) => `${value}\n`).join(''),
+      encoding: 'utf8',
+      timeout: SPAWN_TIMEOUT_MS,
+    });
+    expect(run.stdout).toBe(cases.map(([, shown]) => `${shown}\n`).join(''));
+  });
+
   // Codex runs commands through `zsh -lc`; on macOS /etc/zprofile (path_helper) moves the shim
   // directory behind the system ones, and the runner's ZDOTDIR puts it first again
   it.skipIf(!existsSync('/bin/zsh'))(

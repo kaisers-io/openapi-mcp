@@ -885,10 +885,16 @@ settings. Both skills run every `npm` and `npx` command, the version lookup incl
 new empty directory and pass files by absolute path: npm reads the `.npmrc` of the project it
 runs in, which can name another registry and so another latest version, and `npx` prefers a
 copy installed there, so an exact version alone does not fix what runs. In the project
-directory the skills run one command, to show the user which registry the project sets:
-`npm config get registry --offline --no-update-notifier | sed -E 's#//[^/@]*@#//***@#'`
-(with `@<scope>:registry` for a scope). It runs no script and makes no request, and the `sed`
-hides a credential in the URL before anything prints. They do not run `npm config list`: it can
+directory the skills run one command, to show the user which registry the project sets (with
+`@<scope>:registry` for a scope):
+
+```sh
+npm config get registry --offline --no-update-notifier | sed -E -e 's|^(https?://)([^/?#]*@)?([^/?#]*).*$|\1\3|' -e t -e 's|.*|(not an http or https URL)|'
+```
+
+It runs no script and makes no request. The `sed` prints only the scheme, host and port of an
+`http` or `https` URL, and a fixed text for anything else, so no credential, path, query or
+fragment in the URL prints. They do not run `npm config list`: it can
 print other settings, such as a proxy password. Settings in the environment that start with
 `npm_config_` apply everywhere; the debugging skill lists their names. Before a run that sends a
 credential, fetches a spec from a URL or changes the spec cache with values from a project
