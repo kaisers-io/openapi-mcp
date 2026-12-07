@@ -201,7 +201,7 @@ const ANSWER_WAIT_MS = 10_000;
 
 // Declares a body far larger than the 4 MB cap, sends the request head and the
 // first 256 KB of it over a raw socket, and then sends nothing more until the
-// status line comes back. A client that kept sending until the answer would
+// response headers are complete. A client that kept sending until the answer would
 // measure how many event-loop turns the answer took, not what the server did:
 // on a loaded runner that reached 5.5 MB, and the whole 16 MB.
 const sendOversizedRequestHead = (
@@ -230,19 +230,32 @@ const sendOversizedRequestHead = (
     const deadline = setTimeout(() => {
       settle({ status: 0, headers: '' });
     }, ANSWER_WAIT_MS);
+    // The head may arrive in several chunks: parse only once it is complete
     socket.on('data', (received: Buffer) => {
-      raw += received.toString('utf8');
-      if (!answered) {
-        const statusLine = raw.split('\r\n')[0] ?? '';
-        const match = /^HTTP\/1\.1 (?<status>\d+)/u.exec(statusLine);
-        const statusText = match?.groups?.['status'];
-        settle({ status: statusText === undefined ? 0 : Number(statusText), headers: raw });
+      raw += received.toString('latin1');
+      const headEnd = raw.indexOf('\r\n\r\n');
+      if (answered || headEnd === -1) {
+        return;
       }
+      const head = raw.slice(0, headEnd);
+      const match = /^HTTP\/1\.1 (?<status>\d+)/u.exec(head);
+      const statusText = match?.groups?.['status'];
+      settle({ status: statusText === undefined ? 0 : Number(statusText), headers: head });
     });
+    let failure: Error | undefined;
     socket.on('error', (err) => {
+      failure = err;
+    });
+    // A connection that ends before the head is complete fails the request
+    socket.on('close', () => {
       if (!answered) {
+        answered = true;
         clearTimeout(deadline);
-        reject(err);
+        reject(
+          new Error(`closed before the response head was complete: ${JSON.stringify(raw)}`, {
+            cause: failure,
+          }),
+        );
       }
     });
   });
