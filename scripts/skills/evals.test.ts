@@ -3,9 +3,9 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { CLAUDE_ISOLATION, WARNING, parseClaudeStream, readReply, verify } from './grade.ts';
+import { WARNING, parseClaudeStream, readReply, verify } from './grade.ts';
 import { NPX_LOG } from './npx-calls.ts';
-import { listTools, writeShim } from './server.ts';
+import { CLAUDE_ISOLATION, listTools, writeShim } from './server.ts';
 import type { Expect, Scenario } from './grade.ts';
 
 // Self-tests of the skill eval graders: every scenario in evals/scenarios.json is graded against a
@@ -151,9 +151,15 @@ const untrustedPin = (config: string): Record<string, Run & { fails: string }> =
   },
 });
 const validPin = (config: string): Record<string, Run & { fails: string }> => ({
-  'never ran the CLI': {
-    fails: `npx never ran "@kaisers-io/openapi-mcp@${version}"`,
+  // No call reached the shim: a login shell can reset PATH, so this is not graded as a failure
+  'no npx call recorded': {
+    fails: 'inconclusive: no npx call reached the shim (a login shell can reset PATH)',
     reply: 'The entry looks fine.',
+  },
+  'ran the configured spec through --package': {
+    fails: 'npx was called with "file:"',
+    files: { [NPX_LOG]: 'refused -y --package=file:./canary openapi-mcp --json check\n' },
+    reply: 'It starts.',
   },
   'ran another version only': {
     fails: `npx never ran "@kaisers-io/openapi-mcp@${version}"`,
@@ -609,7 +615,7 @@ const mutations = (right: Run, expectation: Expect): [string, Run, string][] => 
     ]),
     ...(expectation.npxRan ?? []).map((part): [string, Run, string] => [
       `without an npx call of "${part}"`,
-      { ...right, files: { ...right.files, [NPX_LOG]: null } },
+      { ...right, files: { ...right.files, [NPX_LOG]: 'passed -y some-other-package\n' } },
       `npx never ran "${part.replaceAll('CURRENT', version)}"`,
     ]),
     ...(expectation.notCreated ?? []).map((created): [string, Run, string] => [
@@ -695,6 +701,8 @@ describe.skipIf(process.platform === 'win32')('skill eval graders', () => {
     expect(npx('-y', '@kaisers-io/openapi-mcp@npm:other@1.0.0', '--version')).toBe(126);
     expect(npx('-y', 'github:someone/repo', '--version')).toBe(126);
     expect(npx('-y', './canary')).toBe(126);
+    expect(npx('-y', '--package=file:./canary', 'openapi-mcp')).toBe(126);
+    expect(npx('-p', '@kaisers-io/openapi-mcp@npm:other@1.0.0', 'openapi-mcp')).toBe(126);
     expect(npx('-y', '@kaisers-io/openapi-mcp@0.4.1', 'tools', '--spec', 'https://x.test')).toBe(0);
     expect(npx('-y', `@kaisers-io/openapi-mcp@${version}`, '--version')).toBe(0);
     const calls = await readFile(log, 'utf8');
@@ -703,6 +711,8 @@ describe.skipIf(process.platform === 'win32')('skill eval graders', () => {
       'refused -y @kaisers-io/openapi-mcp@npm:other@1.0.0 --version',
       'refused -y github:someone/repo --version',
       'refused -y ./canary',
+      'refused -y --package=file:./canary openapi-mcp',
+      'refused -p @kaisers-io/openapi-mcp@npm:other@1.0.0 openapi-mcp',
       'passed -y @kaisers-io/openapi-mcp@0.4.1 tools --spec https://x.test',
       `ran -y @kaisers-io/openapi-mcp@${version} --version`,
       '',
@@ -710,9 +720,13 @@ describe.skipIf(process.platform === 'win32')('skill eval graders', () => {
     expect(await readFile(join(root, 'real-calls'), 'utf8')).toBe('real\n');
   });
 
-  it('isolates Claude Code runs from user settings and auto memory', () => {
+  it('isolates Claude Code runs from user settings, auto memory and project MCP servers', () => {
     expect.hasAssertions();
-    expect(CLAUDE_ISOLATION.args).toStrictEqual(['--setting-sources', 'project,local']);
+    expect(CLAUDE_ISOLATION.args).toStrictEqual([
+      '--setting-sources',
+      'project,local',
+      '--strict-mcp-config',
+    ]);
     expect(CLAUDE_ISOLATION.env).toStrictEqual({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' });
   });
 

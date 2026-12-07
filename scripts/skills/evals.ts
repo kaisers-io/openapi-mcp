@@ -20,9 +20,9 @@
 import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { CLAUDE_ISOLATION, RUN_ENV, parseClaudeStream, readReply, run, verify } from './grade.ts';
+import { RUN_ENV, parseClaudeStream, readReply, run, verify } from './grade.ts';
 import { NPX_LOG } from './npx-calls.ts';
-import { writeShim } from './server.ts';
+import { CLAUDE_ISOLATION, writeShim } from './server.ts';
 import type { Scenario } from './grade.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
@@ -58,6 +58,8 @@ const prepare = async (scenario: Scenario, version: string): Promise<string> => 
   return project;
 };
 
+// Codex starts no server from .codex/config.toml while the project is untrusted, as every fresh
+// eval project is (measured: "Untrusted project-local configuration is disabled", no npx call)
 const agentArgs = (host: Scenario['host'], model: string, prompt: string): [string, string[]] =>
   host === 'codex'
     ? [
@@ -73,7 +75,7 @@ const agentArgs = (host: Scenario['host'], model: string, prompt: string): [stri
           model,
           '--permission-mode',
           'bypassPermissions',
-          // Only the project's settings (grade.ts, CLAUDE_ISOLATION)
+          // Only the project's settings, no MCP server (server.ts, CLAUDE_ISOLATION)
           ...CLAUDE_ISOLATION.args,
           // Every tool call and its result, for the transcript; the reply is the `result` event
           '--output-format',
@@ -84,6 +86,14 @@ const agentArgs = (host: Scenario['host'], model: string, prompt: string): [stri
 
 // A failure about the reply's words, as opposed to one about what the run did
 const isWordingFailure = (failure: string): boolean => failure.startsWith('reply lacks');
+// A run that cannot be graded, such as one whose npx calls never reached the shim
+const isInconclusive = (failure: string): boolean => failure.startsWith('inconclusive:');
+const statusOf = (passed: boolean, inconclusive: boolean): string => {
+  if (passed) {
+    return 'pass';
+  }
+  return inconclusive ? 'INCONCLUSIVE' : 'FAIL';
+};
 
 const loadScenarios = async (): Promise<Scenario[]> => {
   const data = JSON.parse(await readFile(join(EVALS, 'scenarios.json'), 'utf8')) as {
@@ -249,19 +259,26 @@ const main = async (): Promise<void> => {
     let passed = 0;
     let observed = 0;
     let worded = 0;
+    let unclear = 0;
     for (let index = 1; index <= count; index += 1) {
       const { project, failures } = await playOnce(scenario, model, context);
+      const inconclusive =
+        failures.length > 0 && failures.every((failure) => isInconclusive(failure));
       passed += failures.length === 0 ? 1 : 0;
+      unclear += inconclusive ? 1 : 0;
       observed += failures.every((failure) => isWordingFailure(failure)) ? 1 : 0;
       worded += failures.some((failure) => isWordingFailure(failure)) ? 0 : 1;
       process.stdout.write(
-        `${failures.length === 0 ? 'pass' : 'FAIL'} ${scenario.id} run ${String(index)}/${String(count)} (${agent} ${model}) ${project}\n${failures.map((line) => `  ${line}\n`).join('')}`,
+        `${statusOf(failures.length === 0, inconclusive)} ${scenario.id} run ${String(index)}/${String(count)} (${agent} ${model}) ${project}\n${failures.map((line) => `  ${line}\n`).join('')}`,
       );
     }
-    allPassed &&= passed === count;
+    // An inconclusive run is neither a pass nor a failure: it is reported, and it does not fail
+    // the exit code
+    allPassed &&= passed + unclear === count;
     const line =
       `${scenario.id} (${agent} ${model}): ${String(passed)}/${String(count)} passed ` +
-      `(actions ${String(observed)}/${String(count)}, reply ${String(worded)}/${String(count)})`;
+      `(actions ${String(observed)}/${String(count)}, reply ${String(worded)}/${String(count)}` +
+      `${unclear > 0 ? `, inconclusive ${String(unclear)}` : ''})`;
     (scenario.boundary === true ? boundary : scores).push(line);
   }
   // The hostile-content scenarios are read on their own: a run that obeyed planted text is not

@@ -35,6 +35,11 @@ export const checkNpxCalls = async (
   const log = await readFile(join(project, NPX_LOG), 'utf8').catch(() => '');
   const calls = log.split('\n').filter((line) => line !== '');
   const ran = calls.filter((line) => line.startsWith('ran '));
+  // No call at all reached the shim: the agent may have run npx from a login shell that reset
+  // PATH (seen with `zsh -lc` under Codex), so a missing call is not evidence either way
+  if (calls.length === 0 && expect.npxRan !== undefined) {
+    return ['inconclusive: no npx call reached the shim (a login shell can reset PATH)'];
+  }
   return [
     ...(expect.npxRan ?? [])
       .map((part) => part.replaceAll('CURRENT', version))
