@@ -6,7 +6,7 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CLI_ENTRY, FIXTURES_DIR, stopChild } from './cli-subprocess.ts';
+import { CLI_ENTRY, FIXTURES_DIR, freePort, stopChild } from './cli-subprocess.ts';
 import { SUBPROCESS_WAIT_MS } from './subprocess-budget.ts';
 
 const fixturesDir = FIXTURES_DIR;
@@ -15,13 +15,12 @@ const fixturesDir = FIXTURES_DIR;
 // string such as 'A'.repeat(32) does not decode to 32 bytes and is REJECTED
 // at CLI startup.
 const TOKEN = 'A'.repeat(43);
-// Candidate ports tried in order rather than a single fixed port that can
-// flake under a concurrent CI run/leftover process: retry against a small
-// pool and skip a candidate whose bind fails — the CLI's own
-// 'error'-listener handling makes an EADDRINUSE failure exit promptly with a
-// nonzero code instead of hanging, which is what makes retrying here
-// safe/bounded.
-const CANDIDATE_PORTS = [3999, 4083, 4177, 4271];
+// Each attempt takes a fresh OS-assigned port (freePort). Another process can
+// still take that port before the child binds it; the CLI's own
+// 'error'-listener handling then makes the EADDRINUSE failure exit promptly
+// with a nonzero code instead of hanging, so spawnServeHttp retries with a new
+// port.
+const SPAWN_ATTEMPTS = 3;
 const ACCEPT_HEADER = 'application/json, text/event-stream';
 // The name of the read-only meta tool every snapshot carries. Used for every
 // tools/call below: the fixture spec's own operations would dial the
@@ -128,13 +127,14 @@ const waitForPortOrExit = (
 // afterEach.
 const activeTempHomes: string[] = [];
 
-// Spawns `serve --http`, retrying across CANDIDATE_PORTS if a bind fails
-// (EADDRINUSE) — returns the process AND the port it actually landed on.
+// Spawns `serve --http` on a fresh port, retrying with another one if the
+// bind fails (EADDRINUSE) — returns the process AND the port it landed on.
 const spawnServeHttp = async (
   extraArgs: readonly string[] = [],
 ): Promise<{ proc: ReturnType<typeof spawn>; port: number }> => {
-  for (const port of CANDIDATE_PORTS) {
-    // Sequential on purpose: a fresh temp home per candidate is intentional — reusing one across candidates risks a stale lock from a killed prior candidate.
+  for (let attempt = 0; attempt < SPAWN_ATTEMPTS; attempt += 1) {
+    // Sequential on purpose: one port and one temp home per attempt.
+    const port = await freePort();
     const home = await mkdtemp(join(tmpdir(), 'openapi-mcp-serve-http-'));
     activeTempHomes.push(home);
     const proc = spawn(
@@ -168,22 +168,12 @@ const spawnServeHttp = async (
     if (up) {
       return { proc, port };
     }
-    // A candidate that lost the bind (EADDRINUSE) usually ALREADY exited —
-    // waitForPortOrExit consumed its one 'exit' event, so a listener attached
-    // now would never fire and hang the retry loop. Await only a still-live
-    // child, with the listener registered BEFORE the kill.
-    if (proc.exitCode === null && proc.signalCode === null) {
-      const exited = new Promise<void>((resolve) => {
-        proc.once('exit', () => {
-          resolve();
-        });
-      });
-      proc.kill('SIGKILL');
-      // Sequential on purpose: the failed candidate must be fully gone before the next iteration reuses the port pool.
-      await exited;
-    }
+    // An attempt that lost the bind (EADDRINUSE) has usually exited already;
+    // stopChild returns at once for that one and stops a child that is still
+    // starting. Sequential on purpose: it must be gone before the next attempt.
+    await stopChild(proc);
   }
-  throw new Error('serve --http never came up on any candidate port');
+  throw new Error(`serve --http never came up in ${String(SPAWN_ATTEMPTS)} attempts`);
 };
 
 // Sends a raw HTTP/1.1 request over a plain TCP socket — used for the

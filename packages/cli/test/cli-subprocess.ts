@@ -1,5 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
+import { createServer } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 // What the subprocess suites spawn: the CLI's TypeScript source, run by Node's
@@ -36,4 +38,18 @@ export const stopChild = async (proc: ChildProcess): Promise<void> => {
   }, STOP_GRACE_MS);
   await exited;
   clearTimeout(fallback);
+};
+
+// A loopback port the OS has just assigned and released, for `serve --http
+// --port`: the CLI needs the number up front (its Host allowlist names it). A
+// fixed port collides with any other run on the same machine, a parallel
+// worktree or a second CI job, and the test may then talk to that run's server.
+export const freePort = async (): Promise<number> => {
+  const server = createServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  server.close();
+  await once(server, 'close');
+  return port;
 };

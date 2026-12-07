@@ -8,12 +8,13 @@ import type { IncomingMessage, Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CLI_ENTRY, FIXTURES_DIR, stopChild } from './cli-subprocess.ts';
+import { CLI_ENTRY, FIXTURES_DIR, freePort, stopChild } from './cli-subprocess.ts';
 
 // `serve --http --http-auth oauth` end to end: a real child process, a
 // loopback stand-in authorization server (RFC 8414 metadata + JWKS) and a
 // loopback upstream API that records the Authorization header it receives.
-// Ports 4381/4382 are disjoint from every other HTTP suite.
+// A server that listens takes a fresh OS-assigned port (freePort); the
+// fixed ports below belong to cases that fail at startup and never bind.
 
 const fixturesDir = FIXTURES_DIR;
 const UPSTREAM_SECRET = 'example-token-not-a-secret';
@@ -271,17 +272,18 @@ describe('serve --http --http-auth oauth', () => {
   ])(
     'keeps %s in static-token mode',
     async (_label, args) => {
+      const port = await freePort();
       const serve = await spawnServe([
         '--base-url',
         'http://127.0.0.1:1',
         '--http',
         '--port',
-        '4385',
+        String(port),
         '--http-token-env',
         'MCP_TOKEN',
         ...args,
       ]);
-      await waitForListener(4385, '127.0.0.1:4385');
+      await waitForListener(port, `127.0.0.1:${String(port)}`);
       expect(serve.child.exitCode).toBeNull();
       expect(serve.stderr()).not.toContain('cannot be used');
     },
@@ -311,6 +313,7 @@ describe('serve --http --http-auth oauth', () => {
     const issuer = await startIssuer();
     const upstream = await startUpstream();
     const audience = 'https://mcp.example.test/mcp';
+    const port = await freePort();
     const serve = await spawnServe([
       '--base-url',
       `http://127.0.0.1:${String(upstream.port)}`,
@@ -319,7 +322,7 @@ describe('serve --http --http-auth oauth', () => {
       '--trust-spec-updates',
       '--http',
       '--port',
-      '4382',
+      String(port),
       '--http-host',
       '0.0.0.0',
       '--http-auth',
@@ -331,7 +334,7 @@ describe('serve --http --http-auth oauth', () => {
       '--oauth-required-scope',
       'mcp:tools',
     ]);
-    await waitForListener(4382, 'mcp.example.test');
+    await waitForListener(port, 'mcp.example.test');
 
     const listBody = {
       jsonrpc: '2.0',
@@ -339,7 +342,7 @@ describe('serve --http --http-auth oauth', () => {
       method: 'tools/list',
       params: { _meta: MODERN_ENVELOPE },
     };
-    const unauthenticated = await post(4382, 'mcp.example.test', listBody, {
+    const unauthenticated = await post(port, 'mcp.example.test', listBody, {
       'mcp-method': 'tools/list',
     });
     expect(unauthenticated.status).toBe(401);
@@ -360,7 +363,7 @@ describe('serve --http --http-auth oauth', () => {
       method: 'tools/call',
       params: { name: 'listPets', arguments: {}, _meta: MODERN_ENVELOPE },
     };
-    const called = await post(4382, 'mcp.example.test', callBody, {
+    const called = await post(port, 'mcp.example.test', callBody, {
       'mcp-method': 'tools/call',
       'mcp-name': 'listPets',
       authorization: `Bearer ${token}`,
@@ -373,7 +376,7 @@ describe('serve --http --http-auth oauth', () => {
     expect(serve.stderr()).not.toContain(token);
 
     // A Host other than the audience's is refused before authentication.
-    const wrongHost = await post(4382, '127.0.0.1:4382', callBody, {
+    const wrongHost = await post(port, `127.0.0.1:${String(port)}`, callBody, {
       'mcp-method': 'tools/call',
       'mcp-name': 'listPets',
       authorization: `Bearer ${token}`,
@@ -391,13 +394,14 @@ describe('serve --http --http-auth oauth', () => {
     async (_label, bind) => {
       const issuer = await startIssuer();
       const upstream = await startUpstream();
+      const port = await freePort();
       const serve = await spawnServe([
         '--base-url',
         `http://127.0.0.1:${String(upstream.port)}`,
         '--trust-spec-updates',
         '--http',
         '--port',
-        '4383',
+        String(port),
         ...bind,
         '--http-auth',
         'oauth',
@@ -406,7 +410,7 @@ describe('serve --http --http-auth oauth', () => {
         '--oauth-audience',
         'https://mcp.example.test/mcp',
       ]);
-      await waitForListener(4383, 'mcp.example.test');
+      await waitForListener(port, 'mcp.example.test');
       expect(serve.stderr()).toMatch(
         /no --oauth-required-scope is set, so every access token .* grants full access to all tools/u,
       );

@@ -18,6 +18,7 @@ import type {
   ToolExecutor,
 } from '../src/index.ts';
 import { createStreamableHttpServer } from '../src/server/sdk/streamable-http.ts';
+import { freePort } from './helpers/free-port.ts';
 
 // Local fakes standing in for the upstream executor (this suite tests the HTTP
 // front door and its composition with the SDK handler, not execution) + a
@@ -78,13 +79,11 @@ const buildHttpTestSnapshot = () => {
   });
 };
 
-// A DISTINCT port per test (rather than one shared port reused across tests,
-// each with its own server instance) avoids Node's own fetch() connection pool
-// trying to reuse a keep-alive socket left over from a PRIOR test's
-// already-closed server on the same port, which otherwise surfaces as a
-// spurious ECONNRESET on the next test's first request. This block (4630+) is
-// disjoint from both the session suite's ports (4610-4621) and the CLI E2E
-// suite's CANDIDATE_PORTS (3999/4083/4177/4271).
+// A fresh OS-assigned port per test (freePort), never a fixed one: a fixed
+// port collides with a concurrent run, and one port shared across tests would
+// let Node's fetch() connection pool reuse a keep-alive socket left over from a
+// PRIOR test's already-closed server, a spurious ECONNRESET on the next test's
+// first request.
 const TEST_TOKEN = 'core-http-test-bearer-token';
 const ACCEPT_HEADER = 'application/json, text/event-stream';
 // The reserved per-request `_meta` envelope that CLAIMS the 2026-07-28
@@ -293,7 +292,7 @@ const waitUntil = async (predicate: () => boolean, timeoutMs = 5000): Promise<bo
 
 describe('createStreamableHttpServer — request guard front door', () => {
   it('denies a mismatched Host (403) and a disallowed Origin (403) with an EMPTY body — our guard answers, before the SDK handler is ever reached', async () => {
-    const port = 4630;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -322,7 +321,7 @@ describe('createStreamableHttpServer — request guard front door', () => {
   }, 15_000);
 
   it('denies a missing bearer and a wrong bearer with 401 — on POST, GET and DELETE alike', async () => {
-    const port = 4631;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -353,7 +352,7 @@ describe('createStreamableHttpServer — request guard front door', () => {
   }, 15_000);
 
   it('fails CLOSED on a duplicated Host, Origin, or Authorization header — proves the guard reads req.headersDistinct, not the collapsing req.headers', async () => {
-    const port = 4632;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     const body = JSON.stringify(modernBody(1, 'tools/list'));
@@ -400,7 +399,7 @@ describe('createStreamableHttpServer — request guard front door', () => {
 
 describe('createStreamableHttpServer — body cap and parse errors', () => {
   it('rejects an oversized body with 400/-32600, invalid JSON with 400/-32700, and invalid UTF-8 with 400/-32700', async () => {
-    const port = 4633;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -459,7 +458,7 @@ describe('createStreamableHttpServer — body cap and parse errors', () => {
 
 describe('createStreamableHttpServer — Content-Type before parse', () => {
   it("answers a non-JSON Content-Type with the handler's 415 — even when the body is ALSO malformed, where this module's own parse error would otherwise pre-empt it", async () => {
-    const port = 4647;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -504,7 +503,7 @@ describe('createStreamableHttpServer — Content-Type before parse', () => {
   }, 15_000);
 
   it('serves application/json with a charset parameter normally — the media type is parsed, never substring-matched, so a parameterized spelling is not mis-bucketed into the 415 path', async () => {
-    const port = 4648;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -535,7 +534,7 @@ describe('createStreamableHttpServer — Content-Type before parse', () => {
 
 describe('createStreamableHttpServer — out-of-band error sink', () => {
   it("reports what has no JSON-RPC reply to ride on: the handler's own rejection reason, and a body read that dies with its client", async () => {
-    const port = 4649;
+    const port = await freePort();
     const errors: Error[] = [];
     const server = makeServer(port, {
       onError: (error) => {
@@ -587,7 +586,7 @@ describe('createStreamableHttpServer — out-of-band error sink', () => {
   }, 20_000);
 
   it('survives a sink that THROWS: the request is still answered and no rejection escapes to the process', async () => {
-    const port = 4651;
+    const port = await freePort();
     const sinkCalls: Error[] = [];
     // A trap for the exact failure mode this guards: an exception thrown out
     // of the sink inside the request-level `.catch` rejects that catch's own
@@ -656,7 +655,7 @@ describe('createStreamableHttpServer — out-of-band error sink', () => {
   }, 20_000);
 
   it('stays silent when no sink is configured — an unservable request is still answered, and nothing throws for the missing callback', async () => {
-    const port = 4650;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -676,7 +675,7 @@ describe('createStreamableHttpServer — out-of-band error sink', () => {
 
 describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
   it('answers a modern tools/list with the configured cache hint (ttlMs 3600000, cacheScope private) and resultType complete', async () => {
-    const port = 4634;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -703,7 +702,7 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
   }, 15_000);
 
   it('dispatches a modern tools/call end to end', async () => {
-    const port = 4635;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -722,7 +721,7 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
   }, 15_000);
 
   it('surfaces the SDK header/body validation ladder unswallowed: a missing Mcp-Method header 400s with -32020', async () => {
-    const port = 4636;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -742,7 +741,7 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
   }, 15_000);
 
   it('answers GET and DELETE with 405 + Allow: POST — the 2025-era session operations have no stateless equivalent, and this endpoint serves exactly one method', async () => {
-    const port = 4637;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -767,7 +766,7 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
   }, 15_000);
 
   it('answers a HUGE non-POST body with 405 WHILE the client is still sending it — no method can make this process buffer an unbounded body', async () => {
-    const port = 4645;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     const declaredBytes = 16 * 1024 * 1024; // 4x the 4 MB cap
@@ -804,7 +803,7 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
   }, 30_000);
 
   it('still serves a claim-less 2025-era POST (no initialize, no _meta claim) — legacy: stateless is set explicitly, so an old client keeps working against this same endpoint', async () => {
-    const port = 4646;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -831,7 +830,7 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
   }, 15_000);
 
   it('ignores a stray Mcp-Session-Id header on a modern POST — the request still succeeds', async () => {
-    const port = 4638;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -849,7 +848,7 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
   }, 15_000);
 
   it("a client that aborts a POST mid tools/call fires the dispatcher's AbortSignal — the 2026-era cancellation signal is the closed request stream, not a notifications/cancelled POST", async () => {
-    const port = 4639;
+    const port = await freePort();
     let abortObserved = false;
     const started = Promise.withResolvers<void>();
     const metaExecutor: MetaExecutor = (_snapshot, signal) => {
@@ -888,7 +887,7 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
 
 describe('createStreamableHttpServer — listener lifetime', () => {
   it('a second listen() on an already-bound port rejects instead of hanging (EADDRINUSE surfaces via the error listener)', async () => {
-    const port = 4640;
+    const port = await freePort();
     const first = makeServer(port);
     await first.listen();
     const second = makeServer(port);
@@ -901,7 +900,7 @@ describe('createStreamableHttpServer — listener lifetime', () => {
   }, 15_000);
 
   it('a client that aborts mid-body (destroys the socket before sending Content-Length bytes) is handled cleanly — no crash, and the server keeps serving later requests', async () => {
-    const port = 4641;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -940,7 +939,7 @@ describe('createStreamableHttpServer — listener lifetime', () => {
 
 describe('createStreamableHttpServer — bounded graceful shutdown', () => {
   it('close() resolves promptly with an in-flight slow tools/call open — the SDK handler aborts its own exchange rather than pinning the listener', async () => {
-    const port = 4642;
+    const port = await freePort();
     const started = Promise.withResolvers<void>();
     const metaExecutor: MetaExecutor = (_snapshot, signal) => {
       const outcome = Promise.withResolvers<ToolCallOutcome>();
@@ -976,7 +975,7 @@ describe('createStreamableHttpServer — bounded graceful shutdown', () => {
   }, 20_000);
 
   it('a request stuck mid-body forces close() to fall back to closeAllConnections() at ~SHUTDOWN_FORCE_MS rather than hang forever', async () => {
-    const port = 4643;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     const socket = connect(port, '127.0.0.1');
@@ -1016,7 +1015,7 @@ describe('createStreamableHttpServer — bounded graceful shutdown', () => {
 
 describe('createStreamableHttpServer — HTTP request/header timeout hardening', () => {
   it("sets requestTimeout=30000 and headersTimeout=10000 on the underlying http.Server — both tightened below Node's own 300000/60000 defaults", async () => {
-    const port = 4644;
+    const port = await freePort();
     const createServerMock = vi.mocked(createServer);
     const callsBefore = createServerMock.mock.results.length;
     const server = makeServer(port);

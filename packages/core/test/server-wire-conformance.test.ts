@@ -24,6 +24,7 @@ import type {
   ToolExecutor,
 } from '../src/index.ts';
 import { createStreamableHttpServer } from '../src/server/sdk/streamable-http.ts';
+import { freePort } from './helpers/free-port.ts';
 
 // TIER: every HTTP assertion below drives the REAL transport factory
 // (createStreamableHttpServer) over a loopback socket, not createMcpHandler
@@ -150,9 +151,8 @@ const buildProbeSnapshot = (): ServerSnapshot => {
   };
 };
 
-// A port block disjoint from every other suite's (the core HTTP suite uses
-// 4630-4646, the CLI E2E suite 3999/4083/4177/4271), because vitest runs
-// test FILES concurrently.
+// Every server listens on a fresh OS-assigned port (freePort): vitest runs
+// test FILES concurrently, and other runs may share the machine.
 const TEST_TOKEN = 'core-wire-conformance-bearer-token';
 const ACCEPT_HEADER = 'application/json, text/event-stream';
 const MODERN_VERSION = '2026-07-28';
@@ -300,7 +300,7 @@ const snapshotFromFixture = async (name: string): Promise<ServerSnapshot> => {
 
 describe('2026-07-28 wire conformance — schema byte fidelity', () => {
   it('serves a tool inputSchema byte-identically, key order included — no re-serialization anywhere between the snapshot and the socket', async () => {
-    const port = 4660;
+    const port = await freePort();
     const server = makeServer(port, buildProbeSnapshot());
     await server.listen();
     try {
@@ -336,7 +336,7 @@ describe('2026-07-28 wire conformance — schema byte fidelity', () => {
 
 describe('2026-07-28 wire conformance — result stamping', () => {
   it('stamps resultType, ttlMs, cacheScope and the serverInfo _meta onto tools/list', async () => {
-    const port = 4661;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -367,7 +367,7 @@ describe('2026-07-28 wire conformance — result stamping', () => {
 
   it('leaves a title out of the serverInfo stamp once it holds a secret registered at runtime', async () => {
     // Outside every other suite's ports (see server-http-oauth-transport.test.ts)
-    const port = 4690;
+    const port = await freePort();
     const secret = 'example-token-not-a-secret';
     const built = buildTools([namedOp], { reservedHeaders: SYSTEM_HEADERS, openapiVersion: '3.1' });
     const snapshot = buildSnapshot(built, {
@@ -393,7 +393,7 @@ describe('2026-07-28 wire conformance — result stamping', () => {
   }, 15_000);
 
   it('stamps the same result fields onto server/discover — the SDK-installed modern-only method, reachable only because the entry marks the instance modern', async () => {
-    const port = 4662;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -425,7 +425,7 @@ describe('2026-07-28 wire conformance — result stamping', () => {
 
 describe('2026-07-28 wire conformance — request validation ladder', () => {
   it('rejects a modern-header request whose _meta envelope omits the protocol-version key with 400 / -32602, naming the missing key', async () => {
-    const port = 4663;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -447,7 +447,7 @@ describe('2026-07-28 wire conformance — request validation ladder', () => {
   }, 15_000);
 
   it('rejects an Mcp-Method header that disagrees with the body method with 400 / -32020', async () => {
-    const port = 4664;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -465,7 +465,7 @@ describe('2026-07-28 wire conformance — request validation ladder', () => {
   }, 15_000);
 
   it('rejects a tools/call that omits the required Mcp-Name header with 400 / -32020', async () => {
-    const port = 4665;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -482,7 +482,7 @@ describe('2026-07-28 wire conformance — request validation ladder', () => {
   }, 15_000);
 
   it('answers an unsupported protocol revision with 400 / -32022 and the supported list', async () => {
-    const port = 4666;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -506,7 +506,7 @@ describe('2026-07-28 wire conformance — request validation ladder', () => {
   }, 15_000);
 
   it('answers `ping` — removed from the 2026-07-28 method registry — with -32601', async () => {
-    const port = 4667;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     try {
@@ -528,7 +528,7 @@ describe('2026-07-28 wire conformance — request validation ladder', () => {
 
 describe('2026-07-28 wire conformance — subscriptions/listen', () => {
   it('acknowledges first with an EMPTY honored filter (listChanged:false is advertised), then closes with an empty result at teardown', async () => {
-    const port = 4668;
+    const port = await freePort();
     const server = makeServer(port);
     await server.listen();
     const controller = new AbortController();
@@ -681,7 +681,8 @@ describe('2026-07-28 wire conformance — discover tool mode (issue kaisers-io/o
     );
   };
 
-  const listOver = async (port: number, snapshot: ServerSnapshot) => {
+  const listOver = async (snapshot: ServerSnapshot) => {
+    const port = await freePort();
     const server = makeServer(port, snapshot);
     await server.listen();
     try {
@@ -692,8 +693,8 @@ describe('2026-07-28 wire conformance — discover tool mode (issue kaisers-io/o
   };
 
   it('keeps the tools/list response of a 400-operation API under 5 KB, against ~270 KB with one tool per operation', async () => {
-    const perOperation = await listOver(4669, generatedSnapshot(400, 'per-operation'));
-    const discover = await listOver(4670, generatedSnapshot(400, 'discover'));
+    const perOperation = await listOver(generatedSnapshot(400, 'per-operation'));
+    const discover = await listOver(generatedSnapshot(400, 'discover'));
     expect(perOperation.envelope.result?.tools).toHaveLength(401);
     expect(discover.envelope.result?.tools?.map((tool) => tool.name)).toEqual([
       META_TOOL_NAME,
@@ -712,17 +713,13 @@ describe('2026-07-28 wire conformance — discover tool mode (issue kaisers-io/o
       expect((tool.inputSchema as { type?: unknown }).type).toBe('object');
     }
     // The cost no longer grows with the operation count.
-    const larger = await listOver(4671, generatedSnapshot(1000, 'discover'));
+    const larger = await listOver(generatedSnapshot(1000, 'discover'));
     expect(Buffer.byteLength(larger.text, 'utf8')).toBe(discoverBytes);
   }, 30_000);
 
   it('serves call_operation over the socket with the same result as the direct tool call', async () => {
-    const callOver = async (
-      port: number,
-      snapshot: ServerSnapshot,
-      name: string,
-      args: unknown,
-    ) => {
+    const callOver = async (snapshot: ServerSnapshot, name: string, args: unknown) => {
+      const port = await freePort();
       const server = makeServer(port, snapshot);
       await server.listen();
       try {
@@ -735,10 +732,10 @@ describe('2026-07-28 wire conformance — discover tool mode (issue kaisers-io/o
         await server.close();
       }
     };
-    const direct = await callOver(4672, generatedSnapshot(3, 'per-operation'), 'list_r1', {
+    const direct = await callOver(generatedSnapshot(3, 'per-operation'), 'list_r1', {
       limit: 'not-a-number',
     });
-    const viaCall = await callOver(4673, generatedSnapshot(3, 'discover'), 'call_operation', {
+    const viaCall = await callOver(generatedSnapshot(3, 'discover'), 'call_operation', {
       name: 'list_r1',
       arguments: { limit: 'not-a-number' },
     });
