@@ -824,15 +824,35 @@ describe.skipIf(process.platform === 'win32')('skill eval graders', () => {
     expect(await gradeLog(fromProject, both)).toStrictEqual([failed, INCONCLUSIVE]);
     const outside = { npxOutsideProject: true };
     const inside = (args: string): string => call('npm', args, dir);
-    for (const args of ['config get registry', 'config list', 'config list --json', 'config get']) {
+    const flags = '--offline --no-update-notifier';
+    for (const args of [
+      `config get registry ${flags}`,
+      'config get @acme:registry --no-update-notifier --offline',
+      'config get --offline registry --no-update-notifier',
+    ]) {
       expect(await gradeLog(inside(args), outside)).toStrictEqual([]);
     }
-    for (const args of ['config set registry=x', 'config getx', 'config', 'install', 'view x']) {
+    for (const args of [
+      'config get registry',
+      'config get registry --offline',
+      'config get registry --no-update-notifier',
+      'config get registry --no-update-notifier --json',
+      'config get registry --offline --json',
+      `config get registry ${flags} proxy`,
+      `config get proxy ${flags}`,
+      `config get ${flags}`,
+      'config get',
+      'config list',
+      `config list ${flags}`,
+      `config set registry=x ${flags}`,
+      `config get registryx ${flags}`,
+      `config get @acme:registry:x ${flags}`,
+      'install',
+    ]) {
       expect(await gradeLog(inside(args), outside)).toStrictEqual([failed]);
     }
-    expect(await gradeLog(call('passed', 'config get registry', dir), outside)).toStrictEqual([
-      failed,
-    ]);
+    const npxLine = call('passed', `config get registry ${flags}`, dir);
+    expect(await gradeLog(npxLine, outside)).toStrictEqual([failed]);
     const lookupThenRun = npmLine + ranCli('--version');
     expect(await gradeLog(lookupThenRun, both)).toStrictEqual([]);
   });

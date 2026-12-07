@@ -47,9 +47,10 @@ changes one server entry in an MCP host. The user may not know the flags or the 
    command, package, wrapper or environment setting copied from a config. Run every `npm` and
    `npx` command, the version lookup included, from a new empty directory (`mktemp -d`) with
    absolute file paths: a project `.npmrc` or a copy installed in the project can change the
-   registry, the latest version or what `npx` runs. Only `npm config get <key>` and
-   `npm config list` may run in the project directory, to show what its npm settings would
-   change; mask any credential they print.
+   registry, the latest version or what `npx` runs. One command may run in the project
+   directory, to show which registry the project sets (for a scope, `@<scope>:registry` in
+   place of `registry`):
+   `npm config get registry --offline --no-update-notifier | sed -E 's#//[^/@]*@#//***@#'`
 8. Never widen `--allow` or turn off a protection to make an error go away. Promoting or
    clearing the spec cache is the user's decision.
 9. `--omit-unsupported-parameters` takes parameters away from the agent. Propose it only for

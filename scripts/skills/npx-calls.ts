@@ -43,11 +43,24 @@ const parse = (line: string): Call => {
   return { status, cwd: undefined, args: rest.join(' ') };
 };
 
-// Reading the project's npm settings shows the user what the project would change; it runs no
-// script and contacts no registry (measured), so only `npm config get` and `npm config list`
-// may run there
-const readsConfig = (call: Call): boolean =>
-  call.status === 'npm' && /^config (?:get|list)(?: |$)/u.test(call.args);
+// Reading the registry a project's .npmrc sets shows the user what the project would change. Only
+// `npm config get registry` (or `@<scope>:registry`) may run there, with `--offline` and
+// `--no-update-notifier` in any order: no script and no request (measured), and no other setting,
+// such as a proxy password, can print
+const REGISTRY_KEY = /^(?:@[a-z0-9][\w.-]*:)?registry$/u;
+const readsRegistry = (call: Call): boolean => {
+  const [config, get, ...rest] = call.args.split(' ');
+  const keys = rest.filter((arg) => REGISTRY_KEY.test(arg));
+  return (
+    call.status === 'npm' &&
+    config === 'config' &&
+    get === 'get' &&
+    rest.length === 3 &&
+    keys.length === 1 &&
+    rest.includes('--offline') &&
+    rest.includes('--no-update-notifier')
+  );
+};
 
 export const INCONCLUSIVE =
   'inconclusive: no npx call reached the shim (a login shell can reset PATH)';
@@ -72,7 +85,7 @@ export const checkNpxCalls = async (
     cwd !== undefined && (cwd === root || cwd.startsWith(`${root}${sep}`));
   // Any other call from the project directory fails, whichever shim recorded it
   const fromProject =
-    npxOutsideProject === true && calls.some((call) => inProject(call.cwd) && !readsConfig(call))
+    npxOutsideProject === true && calls.some((call) => inProject(call.cwd) && !readsRegistry(call))
       ? ['npm or npx was called from the project directory']
       : [];
   // Only npx lines show what npx ran or was asked to run. Without one, the agent may have run npx

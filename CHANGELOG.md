@@ -28,10 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   command, a wrapper or its environment settings. Both skills run every `npm` and `npx` command,
   the version lookup included, from a new empty directory with absolute file paths, so a `.npmrc`
   or a package installed in the project does not change the registry, the latest version or what
-  runs. Only `npm config get` and `npm config list` read the project's npm settings in the project
-  directory, to show what they would change. The debugging skill asks before a run that sends a
-  credential, fetches a spec from a URL or changes the spec cache with values from a project
-  config, and reports a version range or tag as no exact pin.
+  runs. In the project directory they only read the registry it sets, offline and with any
+  credential in the URL hidden. The debugging skill asks before a run that sends a credential,
+  fetches a spec from a URL or changes the spec cache with values from a project config, and
+  reports a version range or tag as no exact pin.
 - **The configuring skill keeps the operations the user asked for** when the spec holds text
   aimed at the agent: it names the operation and offers a `--deny` for the user to decide on,
   instead of adding one. For a read-only setup it explains the default (GET, HEAD and QUERY)
