@@ -125,8 +125,10 @@ describe('serve --http --http-auth oauth', () => {
     host: string,
     body: unknown,
     headers: Record<string, string>,
+    signal?: AbortSignal,
   ): Promise<{ status: number | undefined; headers: Record<string, unknown>; body: string }> => {
     const req = request({
+      ...(signal === undefined ? {} : { signal }),
       host: '127.0.0.1',
       port,
       method: 'POST',
@@ -162,13 +164,14 @@ describe('serve --http --http-auth oauth', () => {
         serve = await spawnServe(argsFor(candidate));
         return serve.child;
       },
-      async (candidate) => {
+      async (candidate, signal) => {
         const { host, authorization } = proof(candidate);
         const listed = await post(
           candidate,
           host,
           { jsonrpc: '2.0', id: 0, method: 'tools/list', params: { _meta: MODERN_ENVELOPE } },
           { 'mcp-method': 'tools/list', authorization },
+          signal,
         );
         return listed.status === 200 && listed.body.includes('openapi_mcp_status');
       },

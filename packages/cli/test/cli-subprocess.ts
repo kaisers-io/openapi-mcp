@@ -73,10 +73,13 @@ const READY_POLL_MS = 50;
 // with a credential made for this run: another process may bind the port
 // between freePort and the child, and its answer must not count. A child that
 // exits with EADDRINUSE lost that race and is started again on a new port; any
-// other exit, or no readiness in time, fails with the child's stderr.
+// other exit, or no readiness in time, fails with the child's stderr. The
+// deadline holds even when a probe gets no answer: `ready` must pass `signal`
+// to its request, and a failed attempt's child is stopped before anything
+// else happens.
 export const startOnFreePort = async <Child extends ChildProcess>(
   start: (port: number) => Child | Promise<Child>,
-  ready: (port: number) => Promise<boolean>,
+  ready: (port: number, signal: AbortSignal) => Promise<boolean>,
   host = '127.0.0.1',
 ): Promise<{ child: Child; port: number }> => {
   for (let attempt = 1; ; attempt += 1) {
@@ -86,25 +89,36 @@ export const startOnFreePort = async <Child extends ChildProcess>(
     child.stderr?.on('data', (chunk: Buffer) => {
       stderr.push(chunk);
     });
+    const probes = new AbortController();
     const exited = (async () => {
       await once(child, 'exit');
       return 'exited' as const;
     })();
+    // Independent of the probes: one that never gets an answer cannot hold it.
+    // Aborting the probes also cancels this timer once the race is decided.
+    const timedOut = (async () => {
+      try {
+        await sleep(SUBPROCESS_WAIT_MS, undefined, { signal: probes.signal });
+      } catch {
+        // Cancelled: the race was decided elsewhere
+      }
+      return 'not ready' as const;
+    })();
     const polled = (async () => {
-      const deadline = Date.now() + SUBPROCESS_WAIT_MS;
-      while (Date.now() < deadline && child.exitCode === null && child.signalCode === null) {
+      while (!probes.signal.aborted && child.exitCode === null && child.signalCode === null) {
         try {
-          if (await ready(port)) {
+          if (await ready(port, probes.signal)) {
             return 'ready' as const;
           }
         } catch {
-          // Nothing listens yet
+          // Nothing listens yet, or the probe was aborted
         }
         await sleep(READY_POLL_MS);
       }
       return 'not ready' as const;
     })();
-    const outcome = await Promise.race([exited, polled]);
+    const outcome = await Promise.race([exited, polled, timedOut]);
+    probes.abort();
     if (outcome === 'ready') {
       return { child, port };
     }

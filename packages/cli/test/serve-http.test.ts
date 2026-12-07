@@ -73,11 +73,13 @@ const postModern = (
   mcpMethod: string,
   body: unknown,
   headerOverrides: Record<string, string> = {},
+  signal?: AbortSignal,
 ): Promise<Response> =>
   fetch(url(port), {
     method: 'POST',
     headers: { ...modernHeaders(mcpMethod), ...headerOverrides },
     body: JSON.stringify(body),
+    ...(signal === undefined ? {} : { signal }),
   });
 
 // Every child spawned via spawnServeHttp (or ad hoc further below) gets an
@@ -125,8 +127,8 @@ const spawnServeHttp = async (
         },
       );
     },
-    async (port) => {
-      const res = await postModern(port, 'tools/list', modernBody(0, 'tools/list'));
+    async (port, signal) => {
+      const res = await postModern(port, 'tools/list', modernBody(0, 'tools/list'), {}, signal);
       const text = await res.text();
       return res.ok && text.includes(META_TOOL);
     },
