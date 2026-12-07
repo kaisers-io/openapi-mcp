@@ -193,21 +193,23 @@ const rawRequest = (
     socket.on('error', reject);
   });
 
-// Streams a body far larger than the 4 MB cap at the server over a raw socket,
-// in small chunks that each yield to the event loop, and records how many bytes
-// had been handed to the socket by the time the response's status line came
-// back. That count is the discriminating measurement: a front door that lets
-// the body be read before answering can only answer after the LAST byte
-// (measured: exactly `declaredBytes`), whereas one that answers from the
-// request line alone answers while the client is still sending.
-const streamOversizedRequest = (
+// How long a request that declares a huge body waits for its answer after
+// sending only the head and the first chunk. A front door that answers from
+// the request line alone answers at once; one that lets the body be read first
+// waits for bytes that never come, and the request ends here with status 0.
+const ANSWER_WAIT_MS = 10_000;
+
+// Declares a body far larger than the 4 MB cap, sends the request head and the
+// first 256 KB of it over a raw socket, and then sends nothing more until the
+// status line comes back. A client that kept sending until the answer would
+// measure how many event-loop turns the answer took, not what the server did:
+// on a loaded runner that reached 5.5 MB, and the whole 16 MB.
+const sendOversizedRequestHead = (
   port: number,
   method: string,
   declaredBytes: number,
-): Promise<{ status: number; headers: string; bytesSentWhenAnswered: number }> =>
+): Promise<{ status: number; headers: string }> =>
   new Promise((resolve, reject) => {
-    const chunk = Buffer.alloc(256 * 1024, 0x78);
-    let sent = 0;
     let answered = false;
     let raw = '';
     const socket = connect(port, '127.0.0.1', () => {
@@ -217,38 +219,29 @@ const streamOversizedRequest = (
           `Accept: ${ACCEPT_HEADER}\r\nMcp-Method: tools/list\r\n` +
           `Content-Length: ${String(declaredBytes)}\r\n\r\n`,
       );
-      const pump = (): void => {
-        if (answered || sent >= declaredBytes) {
-          return;
-        }
-        socket.write(chunk);
-        sent += chunk.length;
-        // Scheduling each chunk with setImmediate rather than looping
-        // synchronously hands the event loop back, so an inbound response can
-        // actually be observed BETWEEN chunks — a tight write loop would race
-        // its own socket reads and overstate how much was in flight when the
-        // answer arrived.
-        setImmediate(pump);
-      };
-      pump();
+      socket.write(Buffer.alloc(256 * 1024, 0x78));
     });
+    const settle = (result: { status: number; headers: string }): void => {
+      answered = true;
+      clearTimeout(deadline);
+      socket.destroy();
+      resolve(result);
+    };
+    const deadline = setTimeout(() => {
+      settle({ status: 0, headers: '' });
+    }, ANSWER_WAIT_MS);
     socket.on('data', (received: Buffer) => {
       raw += received.toString('utf8');
       if (!answered) {
-        answered = true;
         const statusLine = raw.split('\r\n')[0] ?? '';
         const match = /^HTTP\/1\.1 (?<status>\d+)/u.exec(statusLine);
         const statusText = match?.groups?.['status'];
-        socket.destroy();
-        resolve({
-          status: statusText === undefined ? 0 : Number(statusText),
-          headers: raw,
-          bytesSentWhenAnswered: sent,
-        });
+        settle({ status: statusText === undefined ? 0 : Number(statusText), headers: raw });
       }
     });
     socket.on('error', (err) => {
       if (!answered) {
+        clearTimeout(deadline);
         reject(err);
       }
     });
@@ -774,20 +767,17 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
       // Falsification (measured, not hypothetical): handing a non-POST to the
       // SDK adapter instead makes its request conversion read the WHOLE stream
       // into one string before the handler ever looks at the method — the 405
-      // then arrives only after the last byte (bytesSentWhenAnswered ===
-      // declaredBytes) and the process grows by more than the body. Both
-      // assertions below fail in that arrangement; a 405-status-only assertion
-      // would pass in BOTH, which is why the byte count is asserted too.
-      const deleteResult = await streamOversizedRequest(port, 'DELETE', declaredBytes);
+      // then arrives only after the last byte, which this client never sends,
+      // so the request ends with status 0. A client that kept sending would
+      // see a 405 either way, after the process had buffered the whole body.
+      const deleteResult = await sendOversizedRequestHead(port, 'DELETE', declaredBytes);
       expect(deleteResult.status).toBe(405);
       expect(deleteResult.headers).toMatch(/allow: POST/iu);
-      expect(deleteResult.bytesSentWhenAnswered).toBeLessThan(4 * 1024 * 1024);
 
       // PUT, too: the gate keys on "not POST", not on a list of known methods,
       // so an unheard-of method cannot slip past it into the adapter.
-      const putResult = await streamOversizedRequest(port, 'PUT', declaredBytes);
+      const putResult = await sendOversizedRequestHead(port, 'PUT', declaredBytes);
       expect(putResult.status).toBe(405);
-      expect(putResult.bytesSentWhenAnswered).toBeLessThan(4 * 1024 * 1024);
 
       // The listener is unharmed by either — the connections were torn down
       // mid-body, exactly as an abandoned upload would be.
