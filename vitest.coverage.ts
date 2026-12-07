@@ -61,9 +61,20 @@ const readChildScripts = async (dir: string): Promise<ScriptCoverage[][]> => {
   const names = entries.filter((name) => name.endsWith('.json'));
   return Promise.all(
     names.map(async (name) => {
-      const raw = JSON.parse(await readFile(join(dir, name), 'utf8')) as {
-        result: Profiler.ScriptCoverage[];
-      };
+      const text = await readFile(join(dir, name), 'utf8');
+      let raw: { result: Profiler.ScriptCoverage[] };
+      try {
+        raw = JSON.parse(text) as typeof raw;
+      } catch (error) {
+        // Not skipped: a child that left half a file was killed while Node
+        // wrote it, and its lines would silently drop out of the gate. The
+        // cause is in the test that signalled it (cli-subprocess.ts stopChild).
+        throw new Error(
+          `child coverage ${name} is not valid JSON (${String(text.length)} bytes): a child ` +
+            'process was killed while it wrote its coverage; stop children with stopChild',
+          { cause: error },
+        );
+      }
       return (
         raw.result
           .filter(

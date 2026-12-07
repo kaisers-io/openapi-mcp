@@ -458,7 +458,7 @@ describe('serve — stdio subprocess E2E', () => {
       const { stdoutLines } = collectLines(child);
       sendModern(child, 1, 'tools/list');
       await waitFor(() => stdoutLines.length > 0);
-      child.kill();
+      await stopChild(child);
       return (JSON.parse(stdoutLines[0] as string) as JsonRpcMessage).result ?? {};
     };
     const all = await listPage([]);
@@ -488,7 +488,7 @@ describe('serve — stdio subprocess E2E', () => {
       const { stdoutLines } = collectLines(child);
       sendModern(child, 1, 'tools/list');
       await waitFor(() => stdoutLines.length > 0);
-      child.kill();
+      await stopChild(child);
       return (stdoutLines[0] ?? '').includes('"_fields"');
     };
     expect(await fieldsOffered([])).toBe(false);
@@ -515,7 +515,7 @@ describe('serve — stdio subprocess E2E', () => {
       const { stdoutLines } = collectLines(child);
       sendModern(child, 1, 'tools/list');
       await waitFor(() => stdoutLines.length > 0);
-      child.kill();
+      await stopChild(child);
       const result = (JSON.parse(stdoutLines[0] as string) as JsonRpcMessage).result ?? {};
       const tools = result['tools'] as { name: string; outputSchema?: unknown }[];
       return JSON.stringify(tools.find((tool) => tool.name === 'listPets')?.outputSchema);
@@ -958,12 +958,9 @@ describe('serve — parallel tool calls and configurable limits (stdio subproces
   let upstream: Server | undefined;
 
   afterEach(async () => {
-    if (child !== undefined && child.exitCode === null && child.signalCode === null) {
-      const exited = new Promise<void>((resolve) => {
-        child?.once('exit', () => resolve());
-      });
-      child.kill('SIGKILL');
-      await exited;
+    // Graceful, so the child writes its coverage (cli-subprocess.ts)
+    if (child !== undefined) {
+      await stopChild(child);
     }
     child = undefined;
     if (upstream !== undefined) {
@@ -1075,12 +1072,9 @@ describe('serve — upstream client behaviour (stdio subprocess)', () => {
   const seenAccept: (string | undefined)[] = [];
 
   afterEach(async () => {
-    if (child !== undefined && child.exitCode === null && child.signalCode === null) {
-      const exited = new Promise<void>((resolve) => {
-        child?.once('exit', () => resolve());
-      });
-      child.kill('SIGKILL');
-      await exited;
+    // Graceful, so the child writes its coverage (cli-subprocess.ts)
+    if (child !== undefined) {
+      await stopChild(child);
     }
     child = undefined;
     if (upstream !== undefined) {
@@ -1261,12 +1255,9 @@ describe('serve --log json (stdio subprocess)', () => {
   let tempHome: string | undefined;
 
   afterEach(async () => {
-    if (child !== undefined && child.exitCode === null && child.signalCode === null) {
-      const exited = new Promise<void>((resolve) => {
-        child?.once('exit', () => resolve());
-      });
-      child.kill('SIGKILL');
-      await exited;
+    // Graceful, so the child writes its coverage (cli-subprocess.ts)
+    if (child !== undefined) {
+      await stopChild(child);
     }
     child = undefined;
     if (tempHome !== undefined) {

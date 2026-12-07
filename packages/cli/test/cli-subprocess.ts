@@ -27,12 +27,20 @@ const STOP_GRACE_MS = 10_000;
 // nothing. SIGKILL remains the fallback for a child that does not exit, and the
 // promise settles only once the process is gone, so callers can safely remove
 // the child's temp HOME afterwards.
+//
+// A child that was already signalled (a test that ends with `child.kill()`) is
+// only waited for. It is shutting down, and serve removes its signal handlers
+// once shutdown starts, so a second SIGTERM takes the default action and kills
+// it, often while Node writes the coverage file: that file is then empty, and
+// the coverage run fails on it, or missing, and the run loses the child's lines.
 export const stopChild = async (proc: ChildProcess): Promise<void> => {
   if (proc.exitCode !== null || proc.signalCode !== null) {
     return;
   }
   const exited = once(proc, 'exit');
-  proc.kill('SIGTERM');
+  if (!proc.killed) {
+    proc.kill('SIGTERM');
+  }
   const fallback = setTimeout(() => {
     proc.kill('SIGKILL');
   }, STOP_GRACE_MS);
