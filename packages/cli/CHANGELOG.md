@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Every directory the CLI creates under `~/.kaisers-io/` is closed to other users from the
+  moment it exists**, whatever the umask, and ends up `0700`. On macOS and Linux, a directory
+  there that already exists must be a plain directory of the current user before the CLI
+  creates, reads, lists, locks or removes anything in it, and a spec cache file it reads must be
+  a plain file of that user. The CLI sets `~/.kaisers-io/openapi-mcp/` and the spec cache
+  directories in it to `0700`, and `~/.kaisers-io/` only when other users can write to it. A
+  directory of another user, or a link, leaves the compile cache off, and the spec cache and the
+  `cache` commands stop with `openapi-mcp will not use <path>: it belongs to another user`,
+  `it is not a plain directory (a symlink or a file)` or
+  `it is not a plain file (a symlink or a directory)` (code `untrusted_path`, exit 3). The check
+  holds with `NODE_DISABLE_COMPILE_CACHE=1` too, and a missing cache is created as before.
+- **The agent skills treat a host config in the project as third-party data.** They run the CLI only
+  through `npx -y @kaisers-io/openapi-mcp@` and a version of the form `X.Y.Z` (digits and dots)
+  from the config or the registry. A configured version of another form is reported as unusable
+  and not run, and a run with another version is labeled as a comparison. The debugging skill
+  reproduces a problem with the openapi-mcp options of a server entry only, never with its
+  command, a wrapper or its environment settings. Both skills run every `npm` and `npx` command,
+  the version lookup included, from a new empty directory with absolute file paths, so a `.npmrc`
+  or a package installed in the project does not change the registry, the latest version or what
+  runs. In the project directory they only read the registry it sets, offline, and print only its
+  scheme, host and port. The debugging skill asks before a run that sends a credential,
+  fetches a spec from a URL or changes the spec cache with values from a project config, and
+  reports a version range or tag as no exact pin.
+- **The configuring skill keeps the operations the user asked for** when the spec holds text
+  aimed at the agent: it names the operation and offers a `--deny` for the user to decide on,
+  instead of adding one. For a read-only setup it explains the default (GET, HEAD and QUERY)
+  instead of narrowing it to GET.
+
 ## [0.12.3] - 2026-12-06
 
 ### Changed

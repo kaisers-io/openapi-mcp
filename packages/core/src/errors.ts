@@ -93,6 +93,12 @@ export const specValidationError = (
 export const cachePathTypeError = (message: string): OpenapiMcpError =>
   new OpenapiMcpError('cache_path_type', message, EXIT.VALIDATION);
 
+// A cache path openapi-mcp will not trust: a directory or file of another user, or a link where
+// it keeps a directory or file. Its own code, so a cache read never mistakes it for a damaged
+// entry (exit 3 like a validation error)
+export const untrustedPathError = (message: string): OpenapiMcpError =>
+  new OpenapiMcpError('untrusted_path', message, EXIT.VALIDATION);
+
 export const notFoundError = (message: string): OpenapiMcpError =>
   new OpenapiMcpError('not_found', message, EXIT.NOT_FOUND);
 

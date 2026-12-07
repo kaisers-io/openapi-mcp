@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { z } from 'zod';
 import { EXIT, OpenapiMcpError, conflictError, notFoundError, validationError } from '../errors.ts';
-import { cacheIoError, isCacheAbsence, withCacheErrors } from './errors.ts';
+import { asCacheError, isCacheAbsence, withCacheErrors } from './errors.ts';
 import {
   CACHE_DISPLAY_SOURCE_MAX,
   CACHE_META_SCHEMA_VERSION,
@@ -33,7 +33,7 @@ import type { CacheLayout } from './paths.ts';
 // Only http(s) display sources are re-derivable; a file source is its own path
 const URL_DISPLAY_SOURCE_RE = /^https?:\/\//iu;
 
-// The one error boundary for this module: `isCacheAbsence`, `cacheIoError`
+// The one error boundary for this module: `isCacheAbsence`, `asCacheError`
 // and `withCacheErrors` are DEFINED in `cache/errors.ts` — never redeclared
 // here. Every public store operation is wrapped in `withCacheErrors` at the
 // bottom of this file, which is the single place a raw filesystem failure is
@@ -618,6 +618,10 @@ const readMetaFile = async (layout: CacheLayout, fs: CacheFs): Promise<MetaReadR
     // not corruption — the entry was raced away, not damaged.
     if (isCacheAbsence(error)) {
       return { kind: 'miss' };
+    }
+    // A path the filesystem refused to trust is not a damaged entry: say what it is
+    if (error instanceof OpenapiMcpError && error.code === 'untrusted_path') {
+      throw error;
     }
     // The read above throws a typed validationError ONLY for over-budget; a
     // raw Node error (EACCES/EIO) means the file could not be read at all.
@@ -1496,7 +1500,7 @@ const clearNamespaceImpl = async (
       // would manufacture the metadata-without-spec corruption this function
       // exists to avoid producing.
       if (!isCacheAbsence(error)) {
-        throw cacheIoError(`list the objects of cache entry ${layout.namespace}`, error);
+        throw asCacheError(`list the objects of cache entry ${layout.namespace}`, error);
       }
     }
     // Meta.json first: it is the commit point, so removing it invalidates the
@@ -1566,7 +1570,7 @@ const summarize = async (
 
 // Shared by listNamespaceIdsImpl and listCacheEntriesImpl below, so the two
 // callers cannot carry two divergent copies of this exact try/catch (down to
-// the same `cacheIoError('list the cache root', err)` message) — precisely
+// the same `asCacheError('list the cache root', err)` message) — precisely
 // the kind of divergence a single error boundary exists to prevent, even
 // between two callers in the same module. Only genuine absence is an empty
 // cache: catching every readDirNames failure here would print "no cache
@@ -1581,7 +1585,7 @@ const namespaceRootNames = async (root: string, fs: CacheFs): Promise<readonly s
     if (isCacheAbsence(error)) {
       return [];
     }
-    throw cacheIoError('list the cache root', error);
+    throw asCacheError('list the cache root', error);
   }
 };
 

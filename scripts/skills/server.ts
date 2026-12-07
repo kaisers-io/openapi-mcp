@@ -11,7 +11,7 @@
 
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -34,11 +34,23 @@ export interface ServerEntry {
   env: Record<string, string>;
 }
 
-// `npx -y @kaisers-io/openapi-mcp@<version> ...` runs `cli` with Node. Anything else goes to
-// `realNpx`, or fails when there is none.
+// `npx -y @kaisers-io/openapi-mcp@<version> ...` runs `cli` with Node. A package spec is refused
+// without running anything when it only looks like openapi-mcp (`@kaisers-io/openapi-mcp@` and
+// anything but X.Y.Z or `latest` after it), or when it names a path, a URL, a git repository or
+// an npm alias. The specs checked are the value of each `-p`/`--package` and the first argument
+// that is not an option. Anything else goes to `realNpx`, or fails when there is none. When
+// OPENAPI_MCP_EVAL_NPX_LOG names a file, each call adds a line to it: `ran`, `refused` or `passed`
+// (to `realNpx`), the working directory and the arguments (npx-calls.ts reads it). With `realNpm`,
+// an `npm` beside it records `npm`, the working directory and the arguments the same way, then
+// runs the real npm, so a registry lookup such as `npm view` is observed too. The shims work only
+// while they come first in PATH: a login shell that resets PATH reaches the real ones, and nothing
+// is recorded.
+// The ZDOTDIR of an eval run, inside the shim directory (writeShim)
+export const LOGIN_DIR = 'zdotdir';
+
 export const writeShim = async (
   dir: string,
-  options: { cli: string; version: string; realNpx?: string },
+  options: { cli: string; version: string; realNpx?: string; realNpm?: string },
 ): Promise<void> => {
   const shim = join(dir, 'npx');
   const fallback =
@@ -49,19 +61,80 @@ export const writeShim = async (
     shim,
     [
       '#!/bin/sh',
+      'all="$*"',
+      // Status, physical working directory and arguments, tab-separated
+      'log() {',
+      '  [ -z "$OPENAPI_MCP_EVAL_NPX_LOG" ] && return',
+      String.raw`  status=$1; shift; printf '%s\t%s\t%s\n' "$status" "$(pwd -P)" "$*" >> "$OPENAPI_MCP_EVAL_NPX_LOG"`,
+      '}',
+      'refuse() { log refused "$all"; echo "npx: refused package spec $1" >&2; exit 126; }',
+      'check() {',
+      '  case "$1" in',
+      `    @kaisers-io/openapi-mcp@${options.version}) ;;`,
+      '    @kaisers-io/openapi-mcp@*)',
+      String.raw`      echo "$1" | grep -Eqx '@kaisers-io/openapi-mcp@([0-9]+\.[0-9]+\.[0-9]+|latest)' ||`,
+      '        refuse "$1" ;;',
+      '    *:* | .* | /*) refuse "$1" ;;',
+      '  esac',
+      '}',
+      'value=',
       'for arg in "$@"; do',
+      '  if [ -n "$value" ]; then value=; check "$arg"; continue; fi',
       '  case "$arg" in',
+      '    -p | --package) value=1; continue ;;',
+      `    --package=*) check "$(echo "$arg" | sed 's/^--package=//')"; continue ;;`,
+      '    -*) continue ;;',
       `    @kaisers-io/openapi-mcp@${options.version})`,
+      '      log ran "$@"',
       '      while [ "$1" != "$arg" ]; do shift; done; shift',
       `      exec "${process.execPath}" "${options.cli}" "$@" ;;`,
       '  esac',
+      '  check "$arg"',
+      '  break',
       'done',
+      'log passed "$@"',
       fallback,
       '',
     ].join('\n'),
   );
   await chmod(shim, 0o755);
+  // A zsh login shell (`zsh -lc`, as Codex runs commands) reads /etc/zprofile, whose macOS
+  // path_helper moves this directory behind the system ones. With ZDOTDIR set to `LOGIN_DIR`,
+  // zsh reads these files instead of the user's own, after /etc/zshenv and /etc/zprofile, so the
+  // shims come first again and the user's shell config stays out of the run.
+  const login = join(dir, LOGIN_DIR);
+  await mkdir(login, { recursive: true });
+  const path = `export PATH="${dir}:$PATH"\n`;
+  await Promise.all(['.zshenv', '.zprofile'].map((name) => writeFile(join(login, name), path)));
+  if (options.realNpm !== undefined) {
+    const npm = join(dir, 'npm');
+    await writeFile(
+      npm,
+      [
+        '#!/bin/sh',
+        '[ -z "$OPENAPI_MCP_EVAL_NPX_LOG" ] ||',
+        String.raw`  printf 'npm\t%s\t%s\n' "$(pwd -P)" "$*" >> "$OPENAPI_MCP_EVAL_NPX_LOG"`,
+        `exec "${options.realNpm}" "$@"`,
+        '',
+      ].join('\n'),
+    );
+    await chmod(npm, 0o755);
+  }
 };
+
+// What keeps a Claude Code eval run independent of the developer's own setup and of earlier runs.
+// `--setting-sources project,local` leaves out the user's plugins, hooks, MCP servers, rules and
+// globally installed skills; auto memory still loads without the variable below, and fresh temp
+// projects outside git can share one memory namespace, so notes from one run could reach the
+// next. https://code.claude.com/docs/en/memory
+// `--strict-mcp-config` without `--mcp-config` starts no MCP server at all, also none from the
+// project's .mcp.json: Claude Code would otherwise start a scenario's server itself (measured: two
+// `serve` calls through the shim per run), and the npx graders would count that as the agent's.
+// No scenario needs the host to run its project's server.
+export const CLAUDE_ISOLATION = {
+  args: ['--setting-sources', 'project,local', '--strict-mcp-config'],
+  env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
+} as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);

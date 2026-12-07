@@ -14,8 +14,10 @@ How to move a server entry from an older `openapi-mcp` version to a newer one. D
 1. Read every section between the configured and the target version in the CHANGELOG at the
    target tag. The tables below cover the changes that touch a server entry.
 2. Run the old and the new version with the entry's spec and filter options, each with a
-   throwaway home (`HOME="$(mktemp -d)"`, Windows: `USERPROFILE`). The old version needs its
-   old patterns:
+   throwaway home (`HOME="$(mktemp -d)"`, Windows: `USERPROFILE`). OLD is the version in the
+   entry and NEW the target from `npm view`. Run each only if it matches `^\d+\.\d+\.\d+$`
+   (digits and dots, nothing else); otherwise say that it is not a release version and that you
+   did not run it. The old version needs its old patterns:
 
    ```sh
    npx -y @kaisers-io/openapi-mcp@OLD --json tools --spec <spec> <filters>
@@ -40,6 +42,7 @@ The new version stops with an error that names the replacement. Apply it.
 
 | Version | Old | New |
 |---|---|---|
+| Unreleased | on macOS or Linux, `~/.kaisers-io/`, a folder in `~/.kaisers-io/openapi-mcp/` or a spec cache file there that belongs to another user or is a link; the start, `cache list`, `cache clear` and `cache unlock` fail with `openapi-mcp will not use <path>: it belongs to another user`, `it is not a plain directory (a symlink or a file)` or `it is not a plain file (a symlink or a directory)` | the user finds out how it got there, then removes it and lets openapi-mcp create it again; the spec cache then starts from scratch |
 | 0.12.3 | a spec fetched with `--spec-header-env` or `--spec-basic-auth-env` whose text holds that credential, or a part of it with 16 or more characters; the start fails with `the spec contains the credential sent with --spec-header-env or --spec-basic-auth-env` | the API owner serves a spec without the credential; a header that is no secret (an API version) can be left out of the spec fetch if the host does not need it; then `cache clear --spec <url> --cache-key <name>` if a cached copy holds it |
 | 0.12.3 | `--deny "method:*"` or `--deny "route:* /**"`; the start stops with `filter pattern takes one method and no wildcard` | `--deny "path:/**"` to deny every operation, or one `--deny` per method, such as `--deny "method:delete"`; `*` is never a method wildcard |
 | 0.12.3 | `--uploads` or `--image-responses file` with `--http-auth oauth` and no `--http-host` (or a loopback one); the server stops with `--uploads cannot be used with --http-auth oauth; binary fields take base64` or `--image-responses file cannot be used with --http-auth oauth; use --image-responses inline` | drop `--uploads` (binary fields take base64) and use `--image-responses inline`; keep the folders for stdio or static-token `--http` |
@@ -62,6 +65,7 @@ These change behavior silently. Check each one that applies and tell the user.
 
 | Version | Change | What to do |
 |---|---|---|
+| Unreleased | On macOS and Linux, an existing `~/.kaisers-io/openapi-mcp/` and the folders in it are set to mode `0700` when the CLI starts or uses the spec cache; `~/.kaisers-io/` is set to `0700` only if other users could write to it. Without a compile cache (`NODE_DISABLE_COMPILE_CACHE=1`), the spec cache does the same. | Nothing in the config. |
 | 0.12.3 | A pagination hint is `next: null` when its next link (`Link` header or JSON:API `links.next`) holds a registered secret, literally or decoded. | Nothing in the config. |
 | 0.12.3 | A response `pattern` with any inline modifier group (`(?m:...)`, `(?s:...)`, `(?-m:...)`) is no longer in the output schema; the field description ends with `Pattern (not enforced): <pattern>`. Neither the server nor the client checks it. | Nothing in the config. |
 | 0.12.3 | In OAuth mode without `--oauth-required-scope`, the startup warning that every token for the audience grants every tool appears on every bind address, also on loopback. | Nothing in the config. Add `--oauth-required-scope` if only some tokens should get the tools. |

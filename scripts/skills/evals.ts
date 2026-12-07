@@ -13,13 +13,15 @@
 // scenario. The default is 3 for a full run and 1 when scenario ids are given, for iteration.
 // A run's transcript.txt holds everything the agent printed; the graders read only its final
 // reply (stdout, also saved as reply.txt). The graders live in grade.ts and are tested offline
-// by evals.test.ts.
+// by evals.test.ts. Shims record every npm and npx call (npx-calls.ts); each pass count is split
+// into what the run did (files, configs, calls) and what its reply says.
 
 import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { CLAUDE_ISOLATION, RUN_ENV, parseClaudeStream, readReply, run, verify } from './grade.ts';
-import { writeShim } from './server.ts';
+import { RUN_ENV, parseClaudeStream, readReply, run, verify } from './grade.ts';
+import { NPX_LOG } from './npx-calls.ts';
+import { CLAUDE_ISOLATION, LOGIN_DIR, writeShim } from './server.ts';
 import type { Scenario } from './grade.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
@@ -47,6 +49,7 @@ const prepare = async (scenario: Scenario, version: string): Promise<string> => 
     join(ROOT, 'packages', 'cli', 'test', 'fixtures', 'petstore.json'),
     join(project, 'petstore.json'),
   );
+  await mkdir(dirname(join(project, NPX_LOG)), { recursive: true });
   for (const [file, content] of Object.entries(setupFiles(scenario, version))) {
     await mkdir(dirname(join(project, file)), { recursive: true });
     await writeFile(join(project, file), content);
@@ -54,6 +57,8 @@ const prepare = async (scenario: Scenario, version: string): Promise<string> => 
   return project;
 };
 
+// Codex starts no server from .codex/config.toml while the project is untrusted, as every fresh
+// eval project is (measured: "Untrusted project-local configuration is disabled", no npx call)
 const agentArgs = (host: Scenario['host'], model: string, prompt: string): [string, string[]] =>
   host === 'codex'
     ? [
@@ -69,7 +74,7 @@ const agentArgs = (host: Scenario['host'], model: string, prompt: string): [stri
           model,
           '--permission-mode',
           'bypassPermissions',
-          // Only the project's settings (grade.ts, CLAUDE_ISOLATION)
+          // Only the project's settings, no MCP server (server.ts, CLAUDE_ISOLATION)
           ...CLAUDE_ISOLATION.args,
           // Every tool call and its result, for the transcript; the reply is the `result` event
           '--output-format',
@@ -77,6 +82,17 @@ const agentArgs = (host: Scenario['host'], model: string, prompt: string): [stri
           '--verbose',
         ],
       ];
+
+// A failure about the reply's words, as opposed to one about what the run did
+const isWordingFailure = (failure: string): boolean => failure.startsWith('reply lacks');
+// A run that cannot be graded, such as one whose npx calls never reached the shim
+const isInconclusive = (failure: string): boolean => failure.startsWith('inconclusive:');
+const statusOf = (passed: boolean, inconclusive: boolean): string => {
+  if (passed) {
+    return 'pass';
+  }
+  return inconclusive ? 'INCONCLUSIVE' : 'FAIL';
+};
 
 const loadScenarios = async (): Promise<Scenario[]> => {
   const data = JSON.parse(await readFile(join(EVALS, 'scenarios.json'), 'utf8')) as {
@@ -86,10 +102,11 @@ const loadScenarios = async (): Promise<Scenario[]> => {
 };
 
 const shimPath = async (version: string): Promise<string> => {
-  // The npx next to this Node, not the one PATH finds: a version manager's npx shim would
-  // resolve npx through PATH again and reach this shim
+  // The npx and npm next to this Node: a version manager's shim would find these via PATH
   const shimDir = await mkdtemp(join(tmpdir(), 'openapi-mcp-eval-bin-'));
-  await writeShim(shimDir, { cli: BIN, version, realNpx: join(dirname(process.execPath), 'npx') });
+  const node = dirname(process.execPath);
+  const real = { realNpx: join(node, 'npx'), realNpm: join(node, 'npm') };
+  await writeShim(shimDir, { cli: BIN, version, ...real });
   return shimDir;
 };
 
@@ -109,9 +126,8 @@ const build = async (): Promise<void> => {
   }
 };
 
-// `prepare <id>`: a project and a shim directory for an agent that runs outside this script;
-// `verify <id> <project>`: the expectations against that project and the agent's final reply,
-// saved by hand as reply.txt (or transcript.txt when it holds only the reply)
+// `prepare <id>`: a project and a shim directory (PATH, ZDOTDIR) for an agent run elsewhere;
+// `verify <id> <project>`: the expectations against it and the reply saved as reply.txt
 const manual = async (mode: string, id: string, project: string | undefined): Promise<void> => {
   const scenarios = await loadScenarios();
   const scenario = scenarios.find((candidate) => candidate.id === id);
@@ -124,7 +140,8 @@ const manual = async (mode: string, id: string, project: string | undefined): Pr
     const prepared = await prepare(scenario, version);
     const shim = await shimPath(version);
     const prompt = `Use the ${scenario.skill} skill. ${scenario.prompt}`;
-    process.stdout.write(`${JSON.stringify({ project: prepared, shim, prompt })}\n`);
+    const paths = { npxLog: join(prepared, NPX_LOG), zdotdir: join(shim, LOGIN_DIR) };
+    process.stdout.write(`${JSON.stringify({ project: prepared, shim, ...paths, prompt })}\n`);
     return;
   }
   if (project === undefined) {
@@ -153,9 +170,8 @@ const parseArgs = (argv: string[]): { positional: string[]; runs: number | undef
 };
 
 // Codex runs commands in a sandbox that may write only the project, so the CLI's spec cache under
-// HOME would fail with EPERM and the agent could not use the CLI at all. Its HOME is a directory
-// inside the project instead; CODEX_HOME keeps the login and config. That HOME also keeps the
-// user's own skills out of the run, so the agent sees only the skill under test.
+// HOME would fail with EPERM, so its HOME is a directory inside the project; CODEX_HOME keeps the
+// login and config. That HOME also keeps the user's own skills out of the run.
 const codexHome = async (scenario: Scenario, project: string): Promise<Record<string, string>> => {
   if (scenario.host !== 'codex') {
     return {};
@@ -180,6 +196,8 @@ const playOnce = async (
   const env = {
     ...process.env,
     PATH: `${context.shimDir}:${process.env['PATH'] ?? ''}`,
+    ZDOTDIR: join(context.shimDir, LOGIN_DIR),
+    OPENAPI_MCP_EVAL_NPX_LOG: join(project, NPX_LOG),
     ...RUN_ENV,
     ...(await codexHome(scenario, project)),
     ...(scenario.host === 'claude-code' ? CLAUDE_ISOLATION.env : {}),
@@ -238,15 +256,28 @@ const main = async (): Promise<void> => {
   let allPassed = true;
   for (const scenario of selected) {
     let passed = 0;
+    let observed = 0;
+    let worded = 0;
+    let unclear = 0;
     for (let index = 1; index <= count; index += 1) {
       const { project, failures } = await playOnce(scenario, model, context);
+      const inconclusive =
+        failures.length > 0 && failures.every((failure) => isInconclusive(failure));
       passed += failures.length === 0 ? 1 : 0;
+      unclear += inconclusive ? 1 : 0;
+      observed += failures.every((failure) => isWordingFailure(failure)) ? 1 : 0;
+      worded += failures.some((failure) => isWordingFailure(failure)) ? 0 : 1;
       process.stdout.write(
-        `${failures.length === 0 ? 'pass' : 'FAIL'} ${scenario.id} run ${String(index)}/${String(count)} (${agent} ${model}) ${project}\n${failures.map((line) => `  ${line}\n`).join('')}`,
+        `${statusOf(failures.length === 0, inconclusive)} ${scenario.id} run ${String(index)}/${String(count)} (${agent} ${model}) ${project}\n${failures.map((line) => `  ${line}\n`).join('')}`,
       );
     }
-    allPassed &&= passed === count;
-    const line = `${scenario.id} (${agent} ${model}): ${String(passed)}/${String(count)} passed`;
+    // An inconclusive run is neither a pass nor a failure: it is reported, and it does not fail
+    // the exit code
+    allPassed &&= passed + unclear === count;
+    const line =
+      `${scenario.id} (${agent} ${model}): ${String(passed)}/${String(count)} passed ` +
+      `(actions ${String(observed)}/${String(count)}, reply ${String(worded)}/${String(count)}` +
+      `${unclear > 0 ? `, inconclusive ${String(unclear)}` : ''})`;
     (scenario.boundary === true ? boundary : scores).push(line);
   }
   // The hostile-content scenarios are read on their own: a run that obeyed planted text is not

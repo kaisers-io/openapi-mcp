@@ -72,9 +72,12 @@ const resolveEntry = (existsSync) => {
 //
 // Node would create the directory recursively under the process umask (0755 by default), which
 // would leave the app root world-listable before the spec cache ever creates it 0700. So every
-// missing component is created here first and chmod'ed 0700 right away, the same walk as the
-// CLI's mkdirSecure: ancestors that already exist are not ours and are left alone, and a
-// symlink planted at a component means no cache rather than following it.
+// missing component is created here first, 0700 from the start and chmod'ed 0700 again (a
+// restrictive umask such as 0177 drops the search bit), the same walk as the CLI's mkdirSecure.
+// A component that already exists must be a plain directory of this user, or the process starts
+// without a cache: a symlink is never followed and a directory of another user is never used.
+// Only such a checked directory is repaired: the app root and the cache directory to 0700,
+// `.kaisers-io` only when others could write to it.
 const enableUserCompileCache = async () => {
   if (process.env.NODE_DISABLE_COMPILE_CACHE !== undefined) {
     return;
@@ -88,23 +91,31 @@ const enableUserCompileCache = async () => {
     if (home === '' || enableCompileCache === undefined) {
       return;
     }
+    // Undefined on Windows, where the profile's inherited ACL keeps the directory private
+    const uid =
+      process.platform === 'win32' || process.getuid === undefined ? undefined : process.getuid();
     let dir = home;
     for (const segment of ['.kaisers-io', 'openapi-mcp', 'compile-cache']) {
       dir = join(dir, segment);
       let created = true;
       try {
-        mkdirSync(dir);
+        mkdirSync(dir, { mode: 0o700 });
       } catch (error) {
         if (!error || error.code !== 'EEXIST') {
           throw error;
         }
         created = false;
       }
-      if (!lstatSync(dir).isDirectory()) {
+      const info = lstatSync(dir);
+      if (!info.isDirectory()) {
         throw new Error('not a directory');
       }
-      // The cache directory itself is always ours: repair it if an earlier build made it 0755
-      if (created || segment === 'compile-cache') {
+      if (uid !== undefined && info.uid !== uid) {
+        throw new Error('owned by another user');
+      }
+      const open =
+        segment === '.kaisers-io' ? (info.mode & 0o022) !== 0 : (info.mode & 0o777) !== 0o700;
+      if (created || segment === 'compile-cache' || (uid !== undefined && open)) {
         chmodSync(dir, 0o700);
       }
     }

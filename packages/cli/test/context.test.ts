@@ -551,6 +551,48 @@ describe('realContext cacheFs under a restrictive umask', () => {
   });
 });
 
+// Under umask 000 a directory made without a mode is 0777 until the chmod after it: another
+// user could enter it in that window. The child records the mode each directory has right
+// after mkdir returns, before mkdirSecure's own chmod, and builds the cache path below its own
+// HOME, so the app-root walk runs too: an existing, group-writable app root is closed.
+describe.skipIf(!POSIX_MODES)('realContext cacheFs under umask 000', () => {
+  it('creates every missing directory 0700 and closes an open app root', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'openapi-mcp-umask0-'));
+    const appRoot = join(home, '.kaisers-io', 'openapi-mcp');
+    await mkdir(appRoot, { recursive: true });
+    await chmod(appRoot, 0o777);
+    const script = [
+      'process.umask(0);',
+      "const fsp = (await import('node:module')).createRequire(import.meta.url)('node:fs/promises');",
+      "const { syncBuiltinESMExports } = await import('node:module');",
+      'const realMkdir = fsp.mkdir;',
+      'const seen = [];',
+      'fsp.mkdir = async (path, options) => {',
+      '  const result = await realMkdir(path, options);',
+      '  seen.push(((await fsp.stat(path)).mode & 0o777).toString(8));',
+      '  return result;',
+      '};',
+      'syncBuiltinESMExports();',
+      'const { realContext } = await import(process.argv[1]);',
+      'await realContext().cacheFs.mkdirSecure(process.argv[2]);',
+      'console.log(JSON.stringify(seen));',
+    ].join('\n');
+    const contextUrl = new URL('../src/context.ts', import.meta.url).href;
+    const target = join(appRoot, 'cache', 'abcd', 'objects');
+    const child = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', script, contextUrl, target],
+      { encoding: 'utf8', env: { ...process.env, HOME: home } },
+    );
+    expect(child.stderr).toBe('');
+    expect(JSON.parse(child.stdout.trim())).toEqual(['700', '700', '700']);
+    const [rootInfo, targetInfo] = [await stat(appRoot), await stat(target)];
+    expect(rootInfo.mode & 0o777).toBe(0o700);
+    expect(targetInfo.mode & 0o777).toBe(0o700);
+    await rm(home, { recursive: true, force: true });
+  });
+});
+
 describe('testContext cacheFs', () => {
   it('rejects every filesystem operation by default', async () => {
     const { cacheFs } = testContext();

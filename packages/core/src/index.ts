@@ -2,6 +2,7 @@ export {
   EXIT,
   OpenapiMcpError,
   cachePathTypeError,
+  untrustedPathError,
   conflictError,
   notFoundError,
   reasonOf,
