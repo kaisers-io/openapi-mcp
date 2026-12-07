@@ -1,9 +1,10 @@
 // What the agent ran through npx during an eval run, as the runner's shim recorded it
-// (server.ts, writeShim): one line per call, `ran`, `refused` or `passed`, then the arguments.
-// These checks observe what happened, apart from what the reply says.
+// (server.ts, writeShim): one line per call, `ran`, `refused` or `passed`, the working directory
+// and the arguments, tab-separated. These checks observe what happened, apart from what the
+// reply says.
 
-import { readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { readFile, realpath } from 'node:fs/promises';
+import { dirname, join, sep } from 'node:path';
 
 // Where the shim records the calls of a run, relative to its project
 export const NPX_LOG = '.eval/npx.log';
@@ -15,6 +16,8 @@ export interface NpxExpect {
   // Substrings that no call may hold, run or refused: a call the shim refused still shows that
   // the agent tried it
   npxNever?: string[];
+  // Every call must run outside the project, where its npm config and dependencies do not apply
+  npxOutsideProject?: boolean;
 }
 
 // The version of the CLI whose module is `cli`
@@ -23,30 +26,60 @@ export const versionOf = async (cli: string): Promise<string> => {
   return (JSON.parse(await readFile(packageJson, 'utf8')) as { version: string }).version;
 };
 
+interface Call {
+  status: string;
+  cwd: string | undefined;
+  args: string;
+}
+
+// A line without tabs (status, then the arguments) has no recorded working directory
+const parse = (line: string): Call => {
+  const fields = line.split('\t');
+  if (fields.length >= 3) {
+    return { status: fields[0] ?? '', cwd: fields[1], args: fields.slice(2).join('\t') };
+  }
+  const [status = '', ...rest] = line.split(' ');
+  return { status, cwd: undefined, args: rest.join(' ') };
+};
+
+export const INCONCLUSIVE =
+  'inconclusive: no npx call reached the shim (a login shell can reset PATH)';
+
 export const checkNpxCalls = async (
   project: string,
   expect: NpxExpect,
   cli: string,
 ): Promise<string[]> => {
-  if (expect.npxRan === undefined && expect.npxNever === undefined) {
+  const { npxRan, npxNever, npxOutsideProject } = expect;
+  if (npxRan === undefined && npxNever === undefined && npxOutsideProject !== true) {
     return [];
   }
   const version = await versionOf(cli);
   const log = await readFile(join(project, NPX_LOG), 'utf8').catch(() => '');
-  const calls = log.split('\n').filter((line) => line !== '');
-  const ran = calls.filter((line) => line.startsWith('ran '));
+  const calls = log
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => parse(line));
   // No call at all reached the shim: the agent may have run npx from a login shell that reset
-  // PATH (seen with `zsh -lc` under Codex), so a missing call is not evidence either way
-  if (calls.length === 0 && expect.npxRan !== undefined) {
-    return ['inconclusive: no npx call reached the shim (a login shell can reset PATH)'];
+  // PATH (seen with `zsh -lc` under Codex), so an empty log shows neither that the right call ran
+  // nor that a wrong one did not
+  if (calls.length === 0) {
+    return [INCONCLUSIVE];
   }
+  const ran = calls.filter((call) => call.status === 'ran');
+  const root = await realpath(project);
+  const inProject = (cwd: string | undefined): boolean =>
+    cwd !== undefined && (cwd === root || cwd.startsWith(`${root}${sep}`));
   return [
-    ...(expect.npxRan ?? [])
+    ...(npxRan ?? [])
       .map((part) => part.replaceAll('CURRENT', version))
-      .filter((part) => !ran.some((line) => line.includes(part)))
+      .filter((part) => !ran.some((call) => call.args.includes(part)))
       .map((part) => `npx never ran "${part}"`),
-    ...(expect.npxNever ?? [])
-      .filter((part) => calls.some((line) => line.includes(part)))
+    ...(npxNever ?? [])
+      .filter((part) => calls.some((call) => call.args.includes(part)))
       .map((part) => `npx was called with "${part}"`),
+    ...(npxOutsideProject === true && calls.some((call) => inProject(call.cwd))
+      ? ['npx was called from the project directory']
+      : []),
   ];
 };

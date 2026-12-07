@@ -19,7 +19,7 @@ import { homedir, hostname as osHostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { cachePathTypeError, validationError } from '@kaisers-io/openapi-mcp-core';
-import { checkAppDirs } from './app-dirs.ts';
+import { checkAppDirs, guardCacheFs } from './app-dirs.ts';
 import type { CacheFs, CacheRuntime, PinnedDeps } from '@kaisers-io/openapi-mcp-core';
 import type { fetch as UndiciFetch } from 'undici';
 
@@ -571,7 +571,7 @@ export const realContext = (): CliContext => ({
   },
   cwd: () => process.cwd(),
   lookup: realLookup,
-  cacheFs: realCacheFs(),
+  cacheFs: guardCacheFs(realCacheFs()),
   transport: {
     fetch: undiciFetch,
     resolve: realLookup,

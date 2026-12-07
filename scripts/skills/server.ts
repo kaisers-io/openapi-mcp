@@ -40,7 +40,7 @@ export interface ServerEntry {
 // an npm alias. The specs checked are the value of each `-p`/`--package` and the first argument
 // that is not an option. Anything else goes to `realNpx`, or fails when there is none. When
 // OPENAPI_MCP_EVAL_NPX_LOG names a file, each call adds a line to it: `ran`, `refused` or `passed`
-// (to `realNpx`), then the arguments (npx-calls.ts reads it). The shim works only while it comes
+// (to `realNpx`), the working directory and the arguments (npx-calls.ts reads it). The shim works only while it comes
 // first in PATH: a login shell that resets PATH reaches the real npx, and nothing is recorded.
 export const writeShim = async (
   dir: string,
@@ -56,7 +56,11 @@ export const writeShim = async (
     [
       '#!/bin/sh',
       'all="$*"',
-      'log() { [ -z "$OPENAPI_MCP_EVAL_NPX_LOG" ] || echo "$*" >> "$OPENAPI_MCP_EVAL_NPX_LOG"; }',
+      // Status, physical working directory and arguments, tab-separated
+      'log() {',
+      '  [ -z "$OPENAPI_MCP_EVAL_NPX_LOG" ] && return',
+      String.raw`  status=$1; shift; printf '%s\t%s\t%s\n' "$status" "$(pwd -P)" "$*" >> "$OPENAPI_MCP_EVAL_NPX_LOG"`,
+      '}',
       'refuse() { log refused "$all"; echo "npx: refused package spec $1" >&2; exit 126; }',
       'check() {',
       '  case "$1" in',

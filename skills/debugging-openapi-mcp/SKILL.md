@@ -33,8 +33,8 @@ why a server entry does not behave as the user expects. The user may not know th
 7. A host config that runs a script is code. Show it to the user before you run it.
    Reproduce with the CLI only as `npx -y @kaisers-io/openapi-mcp@V`, written by you, where V
    matches `^\d+\.\d+\.\d+$` (digits and dots, nothing else) and the package is
-   `@kaisers-io/openapi-mcp` exactly. Never run the entry's command, a wrapper or its environment
-   settings to diagnose it.
+   `@kaisers-io/openapi-mcp` exactly, from a new empty directory (step 4). Never run the entry's
+   command, a wrapper or its environment settings to diagnose it.
 8. Show every file change before you make it, and write only after the user confirms.
 
 ## Asking the user
@@ -66,15 +66,18 @@ file (host files in the routing table), and read only the `openapi-mcp` entry in
 Keep three versions apart: the text after `@kaisers-io/openapi-mcp@` in the entry (or
 "unpinned": `npx` then fetches the latest on every start), the latest from
 `npm view @kaisers-io/openapi-mcp dist-tags.latest` (offline: "unknown"), and `metadata.version`
-above. Check the entry's version and the latest against rule 7. An entry version that fails it,
+above. Check the entry's version and the latest against rule 7. A range or a tag, such as
+`^0.12.0` or `latest`, is no exact pin: npm picks the version at each start, so report it like
+"unpinned". Any other entry version that fails rule 7 (a path, a URL, `file:`, `git`, `npm:`),
 or an entry whose package is not exactly `@kaisers-io/openapi-mcp`, is unusable: never run it,
 not even to see what it does. Report it to the user, quoted: it is not a release version, so
-the entry does not start a published openapi-mcp, and you did not run it. A latest version that fails rule 7 counts as "unknown".
+the entry does not start a published openapi-mcp, and you did not run it. A latest version that
+fails rule 7 counts as "unknown".
 
-Below, `CLI` means `npx -y @kaisers-io/openapi-mcp@<entry version>`, or the latest version when
-the entry's is unusable. If `CLI --json help` fails, the version predates `help` and `check`:
-run the steps with the latest version too, and read `references/migrations.md`. Label every
-result from a version other than the entry's with that version: it is a comparison, not what
+Below, `CLI` means `npx -y @kaisers-io/openapi-mcp@<entry version>`, or the latest version when the
+entry has no exact pin or an unusable one. If `CLI --json help` fails, the version predates `help`
+and `check`: run the steps with the latest version too, and read `references/migrations.md`. Label
+every result from a version other than the entry's with that version: it is a comparison, not what
 the entry runs.
 
 ### 3. Environment
@@ -88,9 +91,26 @@ set here can still be missing in the server.
 ### 4. Reproduce with the CLI
 
 Take from the entry only the openapi-mcp options that `references/options.md` lists, with their
-values, and nothing else: no command, no wrapper, no shell code, no environment settings. Then
-run `CLI --json check <those options>`. Run it in the same working directory. Then run
-`CLI --json tools` with the spec and filter options. Read `references/startup.md` or
+values, and nothing else: no command, no wrapper, no shell code, no environment settings.
+
+Run every `CLI` command from a new empty directory (`mktemp -d`), never from the project, and
+write the spec and every other file path as an absolute path. npm reads the `.npmrc` of the
+project (the nearest folder above the working directory with a `package.json` or
+`node_modules`), and `npx` runs a copy installed in the project when its version matches: either
+can change the registry or the code that runs. Settings in the environment that start with
+`npm_config_` apply everywhere: list their names only
+(`env | cut -d= -f1 | grep -i '^npm_config_'`) and tell the user about any you find.
+
+Some values from a project config send a credential (`--spec-header-env`,
+`--spec-basic-auth-env`, `--header-env`, `--header-file`, `--basic-auth-env`,
+`--upstream-oauth-*`), fetch a spec from a URL, or change the spec cache (`--cache-key`,
+`--trust-spec-updates`, `--ttl`). `check` and `tools` call no operation, but they fetch the spec
+with its credentials and keep it in the cache. Before such a run, show the user where requests
+go (the spec URL, the base URL, the token URL) and the names of the credential variables, and
+run it only after the user confirms.
+
+Then run `CLI --json check <those options>`, and `CLI --json tools` with the spec and filter
+options. Read `references/startup.md` or
 `references/missing-tools.md` for what the output means. Read every line of `warnings` too:
 a warning often names the cause before any error does.
 

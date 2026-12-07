@@ -619,6 +619,10 @@ const readMetaFile = async (layout: CacheLayout, fs: CacheFs): Promise<MetaReadR
     if (isCacheAbsence(error)) {
       return { kind: 'miss' };
     }
+    // A path the filesystem refused to trust is not a damaged entry: say what it is
+    if (error instanceof OpenapiMcpError && error.code === 'untrusted_path') {
+      throw error;
+    }
     // The read above throws a typed validationError ONLY for over-budget; a
     // raw Node error (EACCES/EIO) means the file could not be read at all.
     // Split the wording so the operator message matches the cause.

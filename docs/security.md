@@ -788,12 +788,27 @@ expose.
 The spec cache is a trust store: its accepted baseline decides which tools a model gets. On
 Linux and macOS POSIX modes keep it private. The server creates every directory with mode `0700`
 and every file with mode `0600`, and sets the mode again afterwards, whatever the umask. Before
-it uses `~/.kaisers-io/openapi-mcp/` and the cache directories in it, it checks each one that
-already exists: it must be a plain directory, not a link, and belong to you. The server then
-sets it to `0700` if its mode differs. `~/.kaisers-io/` must be a plain directory of yours too;
-the server leaves its mode alone unless other users can write to it, and then sets it to
-`0700`. If one of them belongs to another user or is a link, the server refuses to use the
-cache and says which directory it is. Remove that directory, or make it yours with `chown`.
+it creates, reads, lists, locks or removes anything in `~/.kaisers-io/openapi-mcp/`, it checks
+each directory on the way down that already exists: it must be a plain directory, not a link,
+and belong to you. The server then sets it to `0700` if its mode differs. A cache file it reads
+must be a plain file of yours too. `~/.kaisers-io/` must be a plain directory of yours; the
+server leaves its mode alone unless other users can write to it, and then sets it to `0700`. If
+one of them belongs to another user or is a link, the server refuses to use the cache and says
+which path it is. A missing cache is created as before.
+
+The check runs from the top down, so each directory is judged only after its parent is known to
+be closed to other users. It relies on those parents staying under your control: it does not
+protect a home directory that other users can write to, or a cache root you point at a shared
+location. It covers the spec cache and the compile cache root. Two kinds of folder check only
+themselves: the uploads folder and the image folder of an API must each be a plain directory of
+yours with mode `0700`, and the directories above them are not checked again. Inside
+`compile-cache/`, Node creates and manages its own subdirectory with the process umask; its
+parent is `0700`, so other users cannot reach it.
+
+A directory of another user or a link where the cache belongs means something else wrote there.
+Changing its owner with `chown` would make its contents look like yours. Find out how it got
+there first. Then remove it and let openapi-mcp create it again, which starts the spec cache
+from scratch: the next start accepts the spec it fetches as a new baseline.
 Windows does not enforce POSIX modes:
 `chmod` there only toggles the read-only attribute, and `stat` reports `666` after
 `chmod 0600` (measured on `windows-latest`). The same calls run but protect nothing. On
@@ -866,7 +881,13 @@ and a version: they write the executable and the package name themselves and tak
 version of the form `X.Y.Z` (digits and dots) from a config or from the registry. A configured
 version of another form is reported as unusable and never run. The debugging skill takes only
 openapi-mcp options from a server entry, never its command, a wrapper or its environment
-settings.
+settings. Both skills run the CLI from a new empty directory and pass files by absolute path:
+npm reads the `.npmrc` of the project it runs in, and `npx` prefers a copy installed there, so
+an exact version alone does not fix what runs. Settings in the environment that start with
+`npm_config_` apply everywhere; the debugging skill lists their names. Before a run that sends a
+credential, fetches a spec from a URL or changes the spec cache with values from a project
+config, the debugging skill shows the user where requests go and which variables hold the
+credentials, and runs only after the user confirms.
 
 The `skill-audit` workflow scans the skills with two scanners. Snyk Agent Scan reports the
 configuring skill as `third_party_content_exposure` on every run. The observation is accurate:

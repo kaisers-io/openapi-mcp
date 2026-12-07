@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -57,16 +58,15 @@ const runBin = (
   writeFileSync(preloadFile, preload);
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, OPENAPI_MCP_TEST_LOG: log };
   delete env['NODE_DISABLE_COMPILE_CACHE'];
+  // A Node launcher, not a shell: it sets the umask the child inherits, then runs the stub
+  const launcher =
+    "const { spawnSync } = require('node:child_process');" +
+    'process.umask(Number.parseInt(process.argv[1], 8));' +
+    "const r = spawnSync(process.execPath, ['--import', ...process.argv.slice(2)], { stdio: 'inherit' });" +
+    'process.exitCode = r.status ?? 1;';
   const result = spawnSync(
-    'sh',
-    [
-      '-c',
-      `umask ${opts.umask ?? '022'} && exec "$0" --import "$@"`,
-      process.execPath,
-      preloadFile,
-      bin,
-      ...args,
-    ],
+    process.execPath,
+    ['-e', launcher, opts.umask ?? '022', preloadFile, bin, ...args],
     { env: { ...env, ...opts.env }, encoding: 'utf8', timeout: 30_000 },
   );
   const created = readFileSync(log, 'utf8').split('\n').filter(Boolean);
@@ -178,10 +178,89 @@ describe.skipIf(process.platform === 'win32')(
       });
       expect(run.status).toBe(3);
       expect(run.stderr).toContain(
-        `openapi-mcp will not use ${appRoot}: it belongs to another user. Check who created it, then remove it or make it yours with chown.`,
+        `openapi-mcp will not use ${appRoot}: it belongs to another user. Find out how it got there, then remove it and let openapi-mcp create it again.`,
       );
       expect(existsSync(join(appRoot, 'cache'))).toBe(false);
       expect(modeOf(appRoot)).toBe(0o777);
     }, 60_000);
   },
 );
+
+// The spec cache reads, lists, clears and unlocks entries it finds without creating anything;
+// each of those must check the directories and files first, as creating them does
+describe.skipIf(process.platform === 'win32')('spec cache — existing entries', () => {
+  const homes: string[] = [];
+  afterEach(() => {
+    for (const home of homes.splice(0)) {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+  const off = { NODE_DISABLE_COMPILE_CACHE: '1' };
+  // A home with one cache entry for the petstore fixture, and that entry's directory
+  const warmHome = (): { home: string; ns: string } => {
+    const home = mkdtempSync(join(tmpdir(), 'openapi-mcp-home-'));
+    homes.push(home);
+    expect(runBin(home, ['tools', '--spec', petstore], { env: off }).status).toBe(0);
+    const cache = join(home, '.kaisers-io', 'openapi-mcp', 'cache');
+    const [id = ''] = readdirSync(cache);
+    return { home, ns: join(cache, id) };
+  };
+  const refusal = (path: string): string =>
+    `openapi-mcp will not use ${path}: it belongs to another user. Find out how it got there, then remove it and let openapi-mcp create it again.`;
+
+  it('refuses a warm read from an objects directory of another user', () => {
+    const { home, ns } = warmHome();
+    const objects = join(ns, 'objects');
+    const run = runBin(home, ['tools', '--spec', petstore], {
+      env: { ...off, OPENAPI_MCP_TEST_FOREIGN: objects },
+    });
+    expect(run.status).toBe(3);
+    expect(run.stderr).toContain(refusal(objects));
+  }, 60_000);
+
+  it('refuses a warm read of a cache file of another user', () => {
+    const { home, ns } = warmHome();
+    const meta = join(ns, 'meta.json');
+    const run = runBin(home, ['tools', '--spec', petstore], {
+      env: { ...off, OPENAPI_MCP_TEST_FOREIGN: meta },
+    });
+    expect(run.status).toBe(3);
+    expect(run.stderr).toContain(refusal(meta));
+  }, 60_000);
+
+  it('refuses a warm read through a linked objects directory', () => {
+    const { home, ns } = warmHome();
+    const objects = join(ns, 'objects');
+    renameSync(objects, join(home, 'elsewhere'));
+    symlinkSync(join(home, 'elsewhere'), objects);
+    const run = runBin(home, ['tools', '--spec', petstore], { env: off });
+    expect(run.status).toBe(3);
+    expect(run.stderr).toContain(
+      `openapi-mcp will not use ${objects}: it is not a plain directory (a symlink or a file).`,
+    );
+  }, 60_000);
+
+  it.each([['cache list'], ['cache clear --all'], ['cache unlock --spec PETSTORE --force']])(
+    'refuses %s on an entry of another user and changes nothing',
+    (command) => {
+      const { home, ns } = warmHome();
+      const args = command.split(' ').map((arg) => (arg === 'PETSTORE' ? petstore : arg));
+      const run = runBin(home, args, { env: { ...off, OPENAPI_MCP_TEST_FOREIGN: ns } });
+      expect(run.status).toBe(3);
+      expect(run.stderr).toContain(refusal(ns));
+      expect(readdirSync(ns).toSorted()).toEqual(['meta.json', 'objects']);
+    },
+    60_000,
+  );
+
+  it('lists, clears and unlocks entries of this user as before, and an absent cache too', () => {
+    const { home, ns } = warmHome();
+    expect(runBin(home, ['cache', 'list'], { env: off }).status).toBe(0);
+    expect(runBin(home, ['cache', 'unlock', '--spec', petstore], { env: off }).status).not.toBe(3);
+    expect(runBin(home, ['cache', 'clear', '--all'], { env: off }).status).toBe(0);
+    expect(existsSync(join(ns, 'meta.json'))).toBe(false);
+    const empty = mkdtempSync(join(tmpdir(), 'openapi-mcp-home-'));
+    homes.push(empty);
+    expect(runBin(empty, ['cache', 'list'], { env: off }).status).toBe(0);
+  }, 60_000);
+});

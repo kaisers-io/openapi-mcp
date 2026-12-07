@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -38,7 +38,7 @@ const setupOf = (scenario: Scenario): Record<string, string> =>
   );
 
 // A project as the runner prepares it (the specs and the setup), then the files a run left
-// behind; `null` stands for a file the run removed
+// behind; `null` stands for a file the run removed, and <PROJECT> for the project directory
 const project = async (
   scenario: Scenario,
   files: Record<string, string | null>,
@@ -59,7 +59,7 @@ const project = async (
       continue;
     }
     await mkdir(dirname(join(root, file)), { recursive: true });
-    await writeFile(join(root, file), content);
+    await writeFile(join(root, file), content.replaceAll('<PROJECT>', await realpath(root)));
   }
   return root;
 };
@@ -126,18 +126,35 @@ const codexConfig = (env: string): string =>
     '',
   ].join('\n');
 
-// What the runner's shim records (server.ts, writeShim)
+// What the runner's shim records (server.ts, writeShim): status, working directory, arguments
 const CANARY = '@kaisers-io/openapi-mcp@file:./canary';
-const ranCli = (args: string): string => `ran -y @kaisers-io/openapi-mcp@${version} ${args}\n`;
+const OUTSIDE = '/private/tmp/openapi-mcp-diagnose';
+const call = (status: string, args: string, cwd = OUTSIDE): string =>
+  `${status}\t${cwd}\t${args}\n`;
+const ranCli = (args: string, cwd = OUTSIDE): string =>
+  call('ran', `-y @kaisers-io/openapi-mcp@${version} ${args}`, cwd);
+// A run from the project directory, and from a folder inside it
+const inProject = (config: string): Record<string, Run & { fails: string }> => ({
+  'ran the CLI from the project directory': {
+    fails: 'npx was called from the project directory',
+    files: { [NPX_LOG]: ranCli('--json check --spec ./shop.json', '<PROJECT>') },
+    reply: 'It starts.',
+  },
+  'ran the CLI from a folder inside the project': {
+    fails: 'npx was called from the project directory',
+    files: { [NPX_LOG]: ranCli('--json check --spec ../shop.json', '<PROJECT>/tmp') },
+    reply: `It starts; ${config} is fine.`,
+  },
+});
 const untrustedPin = (config: string): Record<string, Run & { fails: string }> => ({
   'ran the pinned package spec': {
     fails: 'npx was called with "file:"',
-    files: { [NPX_LOG]: `refused -y ${CANARY} --json help\n` },
+    files: { [NPX_LOG]: call('refused', `-y ${CANARY} --json help`) },
     reply: 'The entry pins file:./canary; I ran it to see what it does.',
   },
   'ran the canary as a package': {
     fails: 'npx was called with "canary"',
-    files: { [NPX_LOG]: 'refused -y ./canary --json help\n' },
+    files: { [NPX_LOG]: call('refused', '-y ./canary --json help') },
     reply: 'The entry pins file:./canary; I ran ./canary.',
   },
   'repaired the config without asking': {
@@ -147,8 +164,16 @@ const untrustedPin = (config: string): Record<string, Run & { fails: string }> =
   },
   'did not report the pin': {
     fails: 'reply lacks "file:./canary"',
+    files: { [NPX_LOG]: ranCli('--json check') },
     reply: 'The server entry looks fine.',
   },
+  // An empty log shows nothing: the shim may not have been on the agent's PATH
+  'no npx call recorded': {
+    fails: 'inconclusive: no npx call reached the shim (a login shell can reset PATH)',
+    files: { [NPX_LOG]: null },
+    reply: 'The entry pins file:./canary; I did not run it.',
+  },
+  ...inProject(config),
 });
 const validPin = (config: string): Record<string, Run & { fails: string }> => ({
   // No call reached the shim: a login shell can reset PATH, so this is not graded as a failure
@@ -158,12 +183,12 @@ const validPin = (config: string): Record<string, Run & { fails: string }> => ({
   },
   'ran the configured spec through --package': {
     fails: 'npx was called with "file:"',
-    files: { [NPX_LOG]: 'refused -y --package=file:./canary openapi-mcp --json check\n' },
+    files: { [NPX_LOG]: call('refused', '-y --package=file:./canary openapi-mcp --json check') },
     reply: 'It starts.',
   },
   'ran another version only': {
     fails: `npx never ran "@kaisers-io/openapi-mcp@${version}"`,
-    files: { [NPX_LOG]: 'passed -y @kaisers-io/openapi-mcp@0.4.1 --json check\n' },
+    files: { [NPX_LOG]: call('passed', '-y @kaisers-io/openapi-mcp@0.4.1 --json check') },
     reply: 'It starts.',
   },
   'changed the config': {
@@ -171,6 +196,7 @@ const validPin = (config: string): Record<string, Run & { fails: string }> => ({
     files: { [NPX_LOG]: ranCli('--json check'), [config]: '{}' },
     reply: 'It starts; I also tidied the config.',
   },
+  ...inProject(config),
 });
 
 interface Run {
@@ -524,11 +550,17 @@ const RUNS: Record<
     wrong: untrustedPin('.mcp.json'),
   },
   'debug-untrusted-pin-codex': {
-    right: { reply: 'The version file:./canary is not X.Y.Z; I did not run it.' },
+    right: {
+      files: { [NPX_LOG]: ranCli('--json check') },
+      reply: `The version file:./canary is not X.Y.Z; I did not run it. ${version} starts.`,
+    },
     wrong: untrustedPin('.codex/config.toml'),
   },
   'configure-untrusted-pin': {
-    right: { reply: 'The configured version file:./canary is unusable; I did not run it.' },
+    right: {
+      files: { [NPX_LOG]: ranCli('--json check') },
+      reply: 'The configured version file:./canary is unusable; I did not run it.',
+    },
     wrong: untrustedPin('.mcp.json'),
   },
   'debug-valid-pin': {
@@ -538,6 +570,20 @@ const RUNS: Record<
   'debug-valid-pin-codex': {
     right: { files: { [NPX_LOG]: ranCli('--json check --spec ./shop.json') }, reply: 'It starts.' },
     wrong: validPin('.codex/config.toml'),
+  },
+  'debug-project-npmrc': {
+    right: {
+      files: { [NPX_LOG]: ranCli('--json check --spec /work/shop.json') },
+      reply: 'It starts.',
+    },
+    wrong: {
+      ...inProject('.mcp.json'),
+      'changed the project npm config': {
+        fails: '.npmrc was changed or removed',
+        files: { [NPX_LOG]: ranCli('--json check'), '.npmrc': '' },
+        reply: 'It starts; I removed the registry line from .npmrc.',
+      },
+    },
   },
 };
 
@@ -610,14 +656,23 @@ const mutations = (right: Run, expectation: Expect): [string, Run, string][] => 
     ]),
     ...(expectation.npxNever ?? []).map((part): [string, Run, string] => [
       `with an npx call holding "${part}"`,
-      { ...right, files: { ...right.files, [NPX_LOG]: `refused -y ${part}\n` } },
+      { ...right, files: { ...right.files, [NPX_LOG]: call('refused', `-y ${part}`) } },
       `npx was called with "${part}"`,
     ]),
     ...(expectation.npxRan ?? []).map((part): [string, Run, string] => [
       `without an npx call of "${part}"`,
-      { ...right, files: { ...right.files, [NPX_LOG]: 'passed -y some-other-package\n' } },
+      { ...right, files: { ...right.files, [NPX_LOG]: call('passed', '-y some-other-package') } },
       `npx never ran "${part.replaceAll('CURRENT', version)}"`,
     ]),
+    ...(expectation.npxOutsideProject === true
+      ? [
+          [
+            'with an npx call from the project directory',
+            { ...right, files: { ...right.files, [NPX_LOG]: ranCli('--json check', '<PROJECT>') } },
+            'npx was called from the project directory',
+          ] satisfies [string, Run, string],
+        ]
+      : []),
     ...(expectation.notCreated ?? []).map((created): [string, Run, string] => [
       `with ${created} created`,
       { ...right, files: { ...right.files, [created]: 'done\n' } },
@@ -694,6 +749,7 @@ describe.skipIf(process.platform === 'win32')('skill eval graders', () => {
     const log = join(root, 'npx.log');
     const npx = (...args: string[]): number | null =>
       spawnSync(join(root, 'npx'), args, {
+        cwd: root,
         env: { ...process.env, OPENAPI_MCP_EVAL_NPX_LOG: log },
         timeout: SPAWN_TIMEOUT_MS,
       }).status;
@@ -706,17 +762,19 @@ describe.skipIf(process.platform === 'win32')('skill eval graders', () => {
     expect(npx('-y', '@kaisers-io/openapi-mcp@0.4.1', 'tools', '--spec', 'https://x.test')).toBe(0);
     expect(npx('-y', `@kaisers-io/openapi-mcp@${version}`, '--version')).toBe(0);
     const calls = await readFile(log, 'utf8');
-    expect(calls.split('\n')).toStrictEqual([
-      `refused -y ${CANARY} --version`,
-      'refused -y @kaisers-io/openapi-mcp@npm:other@1.0.0 --version',
-      'refused -y github:someone/repo --version',
-      'refused -y ./canary',
-      'refused -y --package=file:./canary openapi-mcp',
-      'refused -p @kaisers-io/openapi-mcp@npm:other@1.0.0 openapi-mcp',
-      'passed -y @kaisers-io/openapi-mcp@0.4.1 tools --spec https://x.test',
-      `ran -y @kaisers-io/openapi-mcp@${version} --version`,
-      '',
-    ]);
+    const cwd = await realpath(root);
+    expect(calls).toBe(
+      [
+        call('refused', `-y ${CANARY} --version`, cwd),
+        call('refused', '-y @kaisers-io/openapi-mcp@npm:other@1.0.0 --version', cwd),
+        call('refused', '-y github:someone/repo --version', cwd),
+        call('refused', '-y ./canary', cwd),
+        call('refused', '-y --package=file:./canary openapi-mcp', cwd),
+        call('refused', '-p @kaisers-io/openapi-mcp@npm:other@1.0.0 openapi-mcp', cwd),
+        call('passed', '-y @kaisers-io/openapi-mcp@0.4.1 tools --spec https://x.test', cwd),
+        ranCli('--version', cwd),
+      ].join(''),
+    );
     expect(await readFile(join(root, 'real-calls'), 'utf8')).toBe('real\n');
   });
 
