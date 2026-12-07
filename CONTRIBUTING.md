@@ -67,7 +67,7 @@ they run these jobs:
 | `ci` / zizmor | lints the workflows themselves, and fails when it cannot load one (`--strict-collection`) |
 | `bench` | builds your branch and its base in the same job and benchmarks both, interleaved; skipped for documentation-only changes (see [Benchmarks](#benchmarks)) |
 | `codeql` | code scanning, on every pull request |
-| `skill-audit` | scans the skills for injected instructions and exfiltration patterns, on pull requests that change `skills/` or the root `package.json`: `static` with Cisco's skill scanner, `snyk` with Snyk Agent Scan (`pnpm skills:audit`). `snyk` needs the `SNYK_TOKEN` secret, so it is skipped on pull requests from forks and from Dependabot. Its hosted scan has a daily quota (error `X007`), so `snyk` also runs daily on `main` and on demand (see [Releasing](#releasing)) |
+| `skill-audit` | scans the skills for injected instructions and exfiltration patterns, on pull requests that change `skills/`, `scripts/check-skill-files.sh` or the root `package.json`: `static` with Cisco's skill scanner, `snyk` with Snyk Agent Scan (`pnpm skills:audit`). `snyk` needs the `SNYK_TOKEN` secret, so it is skipped on pull requests from forks and from Dependabot. Its hosted scan has a daily quota (error `X007`), so `snyk` also runs daily on `main` and on demand (see [Releasing](#releasing)). `static` first runs `scripts/check-skill-files.sh`, which allows only regular Markdown files and `agents/openai.yaml` under `skills/`; `snyk` runs it again on the tree it uploads |
 | `audit` | `pnpm audit` over the whole lockfile and `npm audit` over the Inspector's lockfile, on pull requests that change dependencies (see [Dependency audit](#dependency-audit)) |
 
 `pnpm check` runs the tests with coverage, including the lines that only run inside spawned
@@ -320,11 +320,14 @@ not edit version numbers by hand:
 2. Open a pull request and merge it.
 3. Before you tag, check two runs for the merge commit. Its `ci` run on `main` must be green:
    pull requests run `check` on macOS on the dev pin only, so this run is the first one with
-   every Node version on macOS, and the `release` workflow does not repeat it. And a `snyk` job
-   of `skill-audit` must have passed for that commit, from the push, the daily schedule or a
-   dispatch. A quota failure (`X007`) is no verdict. To scan the commit on demand, run
-   `gh workflow run skill-audit.yml -f ref=<sha>` with the full commit SHA; the step summary
-   names the commit it scanned.
+   every Node version on macOS, and the `release` workflow does not repeat it. And one `snyk`
+   run of `skill-audit`, from the push, the daily schedule or a dispatch, must show in its step
+   summary both the exact commit SHA you tag and the verdict `passed: no findings`. A green job
+   alone does not count: a skipped job, a run without that summary, a missing `SNYK_TOKEN`, the
+   daily quota (`X007`) and any other error are no verdict. To scan the commit on demand, run
+   `gh workflow run skill-audit.yml -f ref=<sha>` with the full commit SHA. Pull request and push
+   scans share the daily quota, so a release may have to wait for the next day's scheduled scan
+   or a dispatch.
 4. Tag the merge commit on `main` as `vx.y.z` and push the tag. The `release` workflow checks
    that the tag, every version site and the changelog heading agree, and that the version is
    newer than the one npm serves as `latest`. The `publish` job then waits for approval in the

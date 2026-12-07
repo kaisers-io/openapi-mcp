@@ -4,8 +4,9 @@ name: skill-audit
 # `static` (Cisco's skill scanner, credential-free, so pull requests from forks are covered) and
 # `snyk` (Snyk Agent Scan, the engine behind one of the verdicts skills.sh publishes).
 #
-# Pull requests and pushes are path-filtered: only a change to a skill, this workflow or the root
-# package.json can change the result, and the Snyk job uploads the skills' text to a hosted API.
+# Pull requests and pushes are path-filtered: only a change to a skill, this workflow, the file
+# guard or the root package.json can change the result, and the Snyk job uploads the skills' text
+# to a hosted API.
 # The hosted scan has a small daily quota that pull request runs often use up, so `snyk` also runs
 # once a day on main and on demand. `gh workflow run skill-audit.yml -f ref=<sha>` scans the skills
 # of an exact commit, for example a release candidate (CONTRIBUTING.md, "Releasing").
@@ -23,9 +24,9 @@ name: skill-audit
 on:
   push:
     branches: [main]
-    paths: ['skills/**', '.github/workflows/skill-audit.yml', 'package.json']
+    paths: ['skills/**', '.github/workflows/skill-audit.yml', 'scripts/check-skill-files.sh', 'package.json']
   pull_request:
-    paths: ['skills/**', '.github/workflows/skill-audit.yml', 'package.json']
+    paths: ['skills/**', '.github/workflows/skill-audit.yml', 'scripts/check-skill-files.sh', 'package.json']
   schedule:
     - cron: '23 4 * * *'
   workflow_dispatch:
@@ -54,6 +55,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      # The same file guard as in `snyk`, without credentials, so pull requests from forks and
+      # Dependabot are held to it too.
+      - run: bash scripts/check-skill-files.sh
       - run: pipx install uv==0.13.6
       # `scan-all skills` enumerates the skill directories below skills/; given one skill's own
       # directory it reports "No skills found to scan" and exits 0
@@ -120,29 +124,22 @@ jobs:
       # tree, with SNYK_TOKEN in its environment. skills/ holds only Markdown and the agents'
       # openai.yaml, so there is none; this step keeps it that way instead of trusting a comment.
       # It also refuses symbolic links and submodules, which could point the upload outside skills/.
-      # With `ref`, it checks the candidate and then puts the candidate's skills/ in place of main's.
+      # With `ref`, main's copy of the script checks the candidate, the candidate's skills/ takes the
+      # place of main's, and the rest of the candidate is removed before the scan.
       - if: env.SNYK_TOKEN != ''
         name: refuse files the scanner could read as MCP configuration
         run: |
           set -euo pipefail
           tree=.
           if [ -n "$REF" ]; then tree=.candidate; fi
-          unexpected=$(git -C "$tree" ls-files skills | grep -vE '(\.md|/agents/openai\.yaml)$' || true)
-          if [ -n "$unexpected" ]; then
-            echo "::error::skills/ may hold only Markdown and agents/openai.yaml before Snyk Agent Scan runs MCP servers it finds: $unexpected"
-            exit 1
-          fi
-          links=$(git -C "$tree" ls-files -s skills | awk '$1 != "100644" && $1 != "100755"')
-          if [ -n "$links" ]; then
-            echo "::error::skills/ may hold only regular files: $links"
-            exit 1
-          fi
+          bash scripts/check-skill-files.sh "$tree"
           scanned=$(git -C "$tree" rev-parse HEAD)
           echo "Snyk Agent Scan scans skills/ of $scanned ($GITHUB_EVENT_NAME)"
           echo "Scanned skills/ of \`$scanned\` ($GITHUB_EVENT_NAME)." >> "$GITHUB_STEP_SUMMARY"
           if [ -n "$REF" ]; then
             rm -rf skills
             cp -R .candidate/skills skills
+            rm -rf .candidate
           fi
       - if: env.SNYK_TOKEN != ''
         run: pipx install uv==0.13.6
