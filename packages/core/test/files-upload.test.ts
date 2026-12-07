@@ -108,6 +108,17 @@ describe('uploads (#29)', () => {
     await expect(readUpload(folder, 'album', 100)).rejects.toThrow('is not a regular file');
   });
 
+  // Otherwise reached only when the swap test below happens to win its race,
+  // so a run that never did left the refusal uncovered
+  it('refuses a file it cannot open', async () => {
+    const { folder } = await setUp();
+    await writeFile(join(folder.path, 'locked.png'), 'x');
+    vi.mocked(open).mockRejectedValueOnce(new Error('EACCES: permission denied'));
+    await expect(readUpload(folder, 'locked.png', 100)).rejects.toThrow(
+      '"locked.png" could not be opened',
+    );
+  });
+
   it('refuses a symlink to a file outside', async () => {
     const { folder, outside } = await setUp();
     if (!(await trySymlink(outside, join(folder.path, 'link.png'), 'file'))) {

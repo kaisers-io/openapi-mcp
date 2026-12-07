@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Profiler } from 'node:inspector';
@@ -61,9 +62,22 @@ const readChildScripts = async (dir: string): Promise<ScriptCoverage[][]> => {
   const names = entries.filter((name) => name.endsWith('.json'));
   return Promise.all(
     names.map(async (name) => {
-      const raw = JSON.parse(await readFile(join(dir, name), 'utf8')) as {
-        result: Profiler.ScriptCoverage[];
-      };
+      const text = await readFile(join(dir, name), 'utf8');
+      let raw: { result: Profiler.ScriptCoverage[] };
+      try {
+        raw = JSON.parse(text) as typeof raw;
+      } catch (error) {
+        // Not skipped: the child's lines would silently drop out of the gate.
+        // One way to get here is a child interrupted while Node wrote the
+        // file, such as a second signal during its shutdown (stopChild in
+        // packages/cli/test/cli-subprocess.ts waits instead).
+        throw new Error(
+          `child coverage ${name} is not valid JSON (${String(Buffer.byteLength(text))} bytes): ` +
+            `${String(error)}. A child process that was interrupted while it wrote its ` +
+            'coverage can leave such a file',
+          { cause: error },
+        );
+      }
       return (
         raw.result
           .filter(

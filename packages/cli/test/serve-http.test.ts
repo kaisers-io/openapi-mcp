@@ -6,22 +6,16 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CLI_ENTRY, FIXTURES_DIR, stopChild } from './cli-subprocess.ts';
+import { CLI_ENTRY, FIXTURES_DIR, startOnFreePort, stopChild } from './cli-subprocess.ts';
 import { SUBPROCESS_WAIT_MS } from './subprocess-budget.ts';
 
 const fixturesDir = FIXTURES_DIR;
 // A real 43-char unpadded Base64URL token decoding to exactly 32 bytes (256
 // bits) — the shape `isValidBearerToken` requires; a bare ">=32 chars"
 // string such as 'A'.repeat(32) does not decode to 32 bytes and is REJECTED
-// at CLI startup.
-const TOKEN = 'A'.repeat(43);
-// Candidate ports tried in order rather than a single fixed port that can
-// flake under a concurrent CI run/leftover process: retry against a small
-// pool and skip a candidate whose bind fails — the CLI's own
-// 'error'-listener handling makes an EADDRINUSE failure exit promptly with a
-// nonzero code instead of hanging, which is what makes retrying here
-// safe/bounded.
-const CANDIDATE_PORTS = [3999, 4083, 4177, 4271];
+// at CLI startup. Random per run, so a server that answers it with 200 is one
+// this run started: readiness below relies on that (startOnFreePort).
+const TOKEN = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
 const ACCEPT_HEADER = 'application/json, text/event-stream';
 // The name of the read-only meta tool every snapshot carries. Used for every
 // tools/call below: the fixture spec's own operations would dial the
@@ -79,45 +73,14 @@ const postModern = (
   mcpMethod: string,
   body: unknown,
   headerOverrides: Record<string, string> = {},
+  signal?: AbortSignal,
 ): Promise<Response> =>
   fetch(url(port), {
     method: 'POST',
     headers: { ...modernHeaders(mcpMethod), ...headerOverrides },
     body: JSON.stringify(body),
+    ...(signal === undefined ? {} : { signal }),
   });
-
-// Races an exit-signal promise against a bounded poll loop, rather than a
-// mutable `exited` flag checked at the top of the loop: the loop's own
-// condition (elapsed time vs. timeoutMs) is what changes each iteration, so
-// there is no loop condition that a linter can (correctly or not) flag as
-// never mutated.
-const waitForPortOrExit = (
-  proc: ReturnType<typeof spawn>,
-  port: number,
-  timeoutMs = SUBPROCESS_WAIT_MS,
-): Promise<boolean> => {
-  const exited = new Promise<false>((resolve) => {
-    proc.once('exit', () => resolve(false));
-  });
-  const poll = async (): Promise<boolean> => {
-    const start = Date.now();
-    while (Date.now() - start <= timeoutMs) {
-      try {
-        // Any answered request proves the listener is up; this one is a
-        // well-formed modern tools/list.
-        await postModern(port, 'tools/list', modernBody(0, 'tools/list'));
-        return true;
-      } catch {
-        // Sequential on purpose: a bounded liveness poll must sleep between attempts by design.
-        await new Promise<void>((resolve) => {
-          setTimeout(resolve, 50);
-        });
-      }
-    }
-    return false;
-  };
-  return Promise.race([exited, poll()]);
-};
 
 // Every child spawned via spawnServeHttp (or ad hoc further below) gets an
 // ISOLATED temp HOME — never the real ~/.kaisers-io/openapi-mcp/cache —
@@ -128,62 +91,49 @@ const waitForPortOrExit = (
 // afterEach.
 const activeTempHomes: string[] = [];
 
-// Spawns `serve --http`, retrying across CANDIDATE_PORTS if a bind fails
-// (EADDRINUSE) — returns the process AND the port it actually landed on.
+// Spawns `serve --http` on a fresh port and waits until an authenticated
+// tools/list succeeds — returns the process AND the port it landed on.
 const spawnServeHttp = async (
   extraArgs: readonly string[] = [],
 ): Promise<{ proc: ReturnType<typeof spawn>; port: number }> => {
-  for (const port of CANDIDATE_PORTS) {
-    // Sequential on purpose: a fresh temp home per candidate is intentional — reusing one across candidates risks a stale lock from a killed prior candidate.
-    const home = await mkdtemp(join(tmpdir(), 'openapi-mcp-serve-http-'));
-    activeTempHomes.push(home);
-    const proc = spawn(
-      process.execPath,
-      [
-        CLI_ENTRY,
-        'serve',
-        '--spec',
-        'petstore.json',
-        // Petstore.json has no `servers` entry (a file spec with no absolute
-        // server needs an explicit --base-url) — this fixture never
-        // actually calls an upstream tool, so any
-        // syntactically valid, non-listening address is fine unless a test
-        // overrides it via extraArgs.
-        '--base-url',
-        'http://127.0.0.1:1',
-        '--http',
-        '--port',
-        String(port),
-        '--http-token-env',
-        'MCP_TOKEN',
-        ...extraArgs,
-      ],
-      {
-        cwd: fixturesDir,
-        env: { ...process.env, HOME: home, USERPROFILE: home, MCP_TOKEN: TOKEN },
-      },
-    );
-    // Sequential on purpose: candidate probing is intentional here, one at a time.
-    const up = await waitForPortOrExit(proc, port);
-    if (up) {
-      return { proc, port };
-    }
-    // A candidate that lost the bind (EADDRINUSE) usually ALREADY exited —
-    // waitForPortOrExit consumed its one 'exit' event, so a listener attached
-    // now would never fire and hang the retry loop. Await only a still-live
-    // child, with the listener registered BEFORE the kill.
-    if (proc.exitCode === null && proc.signalCode === null) {
-      const exited = new Promise<void>((resolve) => {
-        proc.once('exit', () => {
-          resolve();
-        });
-      });
-      proc.kill('SIGKILL');
-      // Sequential on purpose: the failed candidate must be fully gone before the next iteration reuses the port pool.
-      await exited;
-    }
-  }
-  throw new Error('serve --http never came up on any candidate port');
+  const started = await startOnFreePort(
+    async (port) => {
+      const home = await mkdtemp(join(tmpdir(), 'openapi-mcp-serve-http-'));
+      activeTempHomes.push(home);
+      return spawn(
+        process.execPath,
+        [
+          CLI_ENTRY,
+          'serve',
+          '--spec',
+          'petstore.json',
+          // Petstore.json has no `servers` entry (a file spec with no absolute
+          // server needs an explicit --base-url) — this fixture never
+          // actually calls an upstream tool, so any
+          // syntactically valid, non-listening address is fine unless a test
+          // overrides it via extraArgs.
+          '--base-url',
+          'http://127.0.0.1:1',
+          '--http',
+          '--port',
+          String(port),
+          '--http-token-env',
+          'MCP_TOKEN',
+          ...extraArgs,
+        ],
+        {
+          cwd: fixturesDir,
+          env: { ...process.env, HOME: home, USERPROFILE: home, MCP_TOKEN: TOKEN },
+        },
+      );
+    },
+    async (port, signal) => {
+      const res = await postModern(port, 'tools/list', modernBody(0, 'tools/list'), {}, signal);
+      const text = await res.text();
+      return res.ok && text.includes(META_TOOL);
+    },
+  );
+  return { proc: started.child, port: started.port };
 };
 
 // Sends a raw HTTP/1.1 request over a plain TCP socket — used for the

@@ -18,6 +18,7 @@ import type {
   ToolExecutor,
 } from '../src/index.ts';
 import { createStreamableHttpServer } from '../src/server/sdk/streamable-http.ts';
+import { listenOnFreePort } from './helpers/free-port.ts';
 
 // Local fakes standing in for the upstream executor (this suite tests the HTTP
 // front door and its composition with the SDK handler, not execution) + a
@@ -78,13 +79,11 @@ const buildHttpTestSnapshot = () => {
   });
 };
 
-// A DISTINCT port per test (rather than one shared port reused across tests,
-// each with its own server instance) avoids Node's own fetch() connection pool
-// trying to reuse a keep-alive socket left over from a PRIOR test's
-// already-closed server on the same port, which otherwise surfaces as a
-// spurious ECONNRESET on the next test's first request. This block (4630+) is
-// disjoint from both the session suite's ports (4610-4621) and the CLI E2E
-// suite's CANDIDATE_PORTS (3999/4083/4177/4271).
+// A fresh OS-assigned port per test (freePort), never a fixed one: a fixed
+// port collides with a concurrent run, and one port shared across tests would
+// let Node's fetch() connection pool reuse a keep-alive socket left over from a
+// PRIOR test's already-closed server, a spurious ECONNRESET on the next test's
+// first request.
 const TEST_TOKEN = 'core-http-test-bearer-token';
 const ACCEPT_HEADER = 'application/json, text/event-stream';
 // The reserved per-request `_meta` envelope that CLAIMS the 2026-07-28
@@ -194,21 +193,23 @@ const rawRequest = (
     socket.on('error', reject);
   });
 
-// Streams a body far larger than the 4 MB cap at the server over a raw socket,
-// in small chunks that each yield to the event loop, and records how many bytes
-// had been handed to the socket by the time the response's status line came
-// back. That count is the discriminating measurement: a front door that lets
-// the body be read before answering can only answer after the LAST byte
-// (measured: exactly `declaredBytes`), whereas one that answers from the
-// request line alone answers while the client is still sending.
-const streamOversizedRequest = (
+// How long a request that declares a huge body waits for its answer after
+// sending only the head and the first chunk. A front door that answers from
+// the request line alone answers at once; one that lets the body be read first
+// waits for bytes that never come, and the request ends here with status 0.
+const ANSWER_WAIT_MS = 10_000;
+
+// Declares a body far larger than the 4 MB cap, sends the request head and the
+// first 256 KB of it over a raw socket, and then sends nothing more until the
+// response headers are complete. A client that kept sending until the answer would
+// measure how many event-loop turns the answer took, not what the server did:
+// on a loaded runner that reached 5.5 MB, and the whole 16 MB.
+const sendOversizedRequestHead = (
   port: number,
   method: string,
   declaredBytes: number,
-): Promise<{ status: number; headers: string; bytesSentWhenAnswered: number }> =>
+): Promise<{ status: number; headers: string }> =>
   new Promise((resolve, reject) => {
-    const chunk = Buffer.alloc(256 * 1024, 0x78);
-    let sent = 0;
     let answered = false;
     let raw = '';
     const socket = connect(port, '127.0.0.1', () => {
@@ -218,39 +219,43 @@ const streamOversizedRequest = (
           `Accept: ${ACCEPT_HEADER}\r\nMcp-Method: tools/list\r\n` +
           `Content-Length: ${String(declaredBytes)}\r\n\r\n`,
       );
-      const pump = (): void => {
-        if (answered || sent >= declaredBytes) {
-          return;
-        }
-        socket.write(chunk);
-        sent += chunk.length;
-        // Scheduling each chunk with setImmediate rather than looping
-        // synchronously hands the event loop back, so an inbound response can
-        // actually be observed BETWEEN chunks — a tight write loop would race
-        // its own socket reads and overstate how much was in flight when the
-        // answer arrived.
-        setImmediate(pump);
-      };
-      pump();
+      socket.write(Buffer.alloc(256 * 1024, 0x78));
     });
+    const settle = (result: { status: number; headers: string }): void => {
+      answered = true;
+      clearTimeout(deadline);
+      socket.destroy();
+      resolve(result);
+    };
+    const deadline = setTimeout(() => {
+      settle({ status: 0, headers: '' });
+    }, ANSWER_WAIT_MS);
+    // The head may arrive in several chunks: parse only once it is complete
     socket.on('data', (received: Buffer) => {
-      raw += received.toString('utf8');
+      raw += received.toString('latin1');
+      const headEnd = raw.indexOf('\r\n\r\n');
+      if (answered || headEnd === -1) {
+        return;
+      }
+      const head = raw.slice(0, headEnd);
+      const match = /^HTTP\/1\.1 (?<status>\d+)/u.exec(head);
+      const statusText = match?.groups?.['status'];
+      settle({ status: statusText === undefined ? 0 : Number(statusText), headers: head });
+    });
+    let failure: Error | undefined;
+    socket.on('error', (err) => {
+      failure = err;
+    });
+    // A connection that ends before the head is complete fails the request
+    socket.on('close', () => {
       if (!answered) {
         answered = true;
-        const statusLine = raw.split('\r\n')[0] ?? '';
-        const match = /^HTTP\/1\.1 (?<status>\d+)/u.exec(statusLine);
-        const statusText = match?.groups?.['status'];
-        socket.destroy();
-        resolve({
-          status: statusText === undefined ? 0 : Number(statusText),
-          headers: raw,
-          bytesSentWhenAnswered: sent,
-        });
-      }
-    });
-    socket.on('error', (err) => {
-      if (!answered) {
-        reject(err);
+        clearTimeout(deadline);
+        reject(
+          new Error(`closed before the response head was complete: ${JSON.stringify(raw)}`, {
+            cause: failure,
+          }),
+        );
       }
     });
   });
@@ -293,9 +298,7 @@ const waitUntil = async (predicate: () => boolean, timeoutMs = 5000): Promise<bo
 
 describe('createStreamableHttpServer — request guard front door', () => {
   it('denies a mismatched Host (403) and a disallowed Origin (403) with an EMPTY body — our guard answers, before the SDK handler is ever reached', async () => {
-    const port = 4630;
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       // `localhost:<port>` reaches the same listener but sends a Host header
       // that is not the exact allowedHost (`127.0.0.1:<port>`).
@@ -322,9 +325,7 @@ describe('createStreamableHttpServer — request guard front door', () => {
   }, 15_000);
 
   it('denies a missing bearer and a wrong bearer with 401 — on POST, GET and DELETE alike', async () => {
-    const port = 4631;
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       const { authorization: _dropped, ...noAuthHeaders } = modernHeaders('tools/list');
       const noAuth = await fetch(urlFor(port), {
@@ -353,9 +354,7 @@ describe('createStreamableHttpServer — request guard front door', () => {
   }, 15_000);
 
   it('fails CLOSED on a duplicated Host, Origin, or Authorization header — proves the guard reads req.headersDistinct, not the collapsing req.headers', async () => {
-    const port = 4632;
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     const body = JSON.stringify(modernBody(1, 'tools/list'));
     const modernRawHeaders =
       `Accept: ${ACCEPT_HEADER}\r\nContent-Type: application/json\r\n` +
@@ -400,9 +399,7 @@ describe('createStreamableHttpServer — request guard front door', () => {
 
 describe('createStreamableHttpServer — body cap and parse errors', () => {
   it('rejects an oversized body with 400/-32600, invalid JSON with 400/-32700, and invalid UTF-8 with 400/-32700', async () => {
-    const port = 4633;
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       const oversized = await fetch(urlFor(port), {
         method: 'POST',
@@ -459,9 +456,7 @@ describe('createStreamableHttpServer — body cap and parse errors', () => {
 
 describe('createStreamableHttpServer — Content-Type before parse', () => {
   it("answers a non-JSON Content-Type with the handler's 415 — even when the body is ALSO malformed, where this module's own parse error would otherwise pre-empt it", async () => {
-    const port = 4647;
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       // The discriminating case: text/plain AND unparseable. Parsing before
       // checking the media type answers 400/-32700 (this module's own
@@ -504,9 +499,7 @@ describe('createStreamableHttpServer — Content-Type before parse', () => {
   }, 15_000);
 
   it('serves application/json with a charset parameter normally — the media type is parsed, never substring-matched, so a parameterized spelling is not mis-bucketed into the 415 path', async () => {
-    const port = 4648;
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       const res = await fetch(urlFor(port), {
         method: 'POST',
@@ -535,14 +528,14 @@ describe('createStreamableHttpServer — Content-Type before parse', () => {
 
 describe('createStreamableHttpServer — out-of-band error sink', () => {
   it("reports what has no JSON-RPC reply to ride on: the handler's own rejection reason, and a body read that dies with its client", async () => {
-    const port = 4649;
     const errors: Error[] = [];
-    const server = makeServer(port, {
-      onError: (error) => {
-        errors.push(error);
-      },
-    });
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) =>
+      makeServer(free, {
+        onError: (error) => {
+          errors.push(error);
+        },
+      }),
+    );
     try {
       // Source 1 — the handler leg. The wire answer carries only the code and
       // a fixed message; the SPECIFIC reason exists nowhere else, which is
@@ -587,7 +580,6 @@ describe('createStreamableHttpServer — out-of-band error sink', () => {
   }, 20_000);
 
   it('survives a sink that THROWS: the request is still answered and no rejection escapes to the process', async () => {
-    const port = 4651;
     const sinkCalls: Error[] = [];
     // A trap for the exact failure mode this guards: an exception thrown out
     // of the sink inside the request-level `.catch` rejects that catch's own
@@ -599,15 +591,16 @@ describe('createStreamableHttpServer — out-of-band error sink', () => {
       unhandled.push(reason);
     };
     process.on('unhandledRejection', trapRejection);
-    const server = makeServer(port, {
-      onError: (error) => {
-        sinkCalls.push(error);
-        // The realistic thrower is the sink's own output dying — a stderr
-        // write failing with EPIPE once the parent process is gone.
-        throw new Error('sink exploded: EPIPE');
-      },
-    });
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) =>
+      makeServer(free, {
+        onError: (error) => {
+          sinkCalls.push(error);
+          // The realistic thrower is the sink's own output dying — a stderr
+          // write failing with EPIPE once the parent process is gone.
+          throw new Error('sink exploded: EPIPE');
+        },
+      }),
+    );
     try {
       // The pre-hand-off leg first: a client that vanishes mid-body is what
       // reaches the request-level catch, the one path with no other observer.
@@ -656,9 +649,7 @@ describe('createStreamableHttpServer — out-of-band error sink', () => {
   }, 20_000);
 
   it('stays silent when no sink is configured — an unservable request is still answered, and nothing throws for the missing callback', async () => {
-    const port = 4650;
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       const { 'mcp-method': _dropped, ...headersWithoutMethod } = modernHeaders('tools/list');
       const res = await fetch(urlFor(port), {
@@ -676,9 +667,7 @@ describe('createStreamableHttpServer — out-of-band error sink', () => {
 
 describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
   it('answers a modern tools/list with the configured cache hint (ttlMs 3600000, cacheScope private) and resultType complete', async () => {
-    const port = 4634;
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       const res = await fetch(urlFor(port), {
         method: 'POST',
@@ -703,9 +692,7 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
   }, 15_000);
 
   it('dispatches a modern tools/call end to end', async () => {
-    const port = 4635;
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       const res = await fetch(urlFor(port), {
         method: 'POST',
@@ -722,9 +709,7 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
   }, 15_000);
 
   it('surfaces the SDK header/body validation ladder unswallowed: a missing Mcp-Method header 400s with -32020', async () => {
-    const port = 4636;
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       const { 'mcp-method': _dropped, ...headersWithoutMethod } = modernHeaders('tools/list');
       const res = await fetch(urlFor(port), {
@@ -742,9 +727,7 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
   }, 15_000);
 
   it('answers GET and DELETE with 405 + Allow: POST — the 2025-era session operations have no stateless equivalent, and this endpoint serves exactly one method', async () => {
-    const port = 4637;
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       const get = await fetch(urlFor(port), {
         method: 'GET',
@@ -767,28 +750,23 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
   }, 15_000);
 
   it('answers a HUGE non-POST body with 405 WHILE the client is still sending it — no method can make this process buffer an unbounded body', async () => {
-    const port = 4645;
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     const declaredBytes = 16 * 1024 * 1024; // 4x the 4 MB cap
     try {
       // Falsification (measured, not hypothetical): handing a non-POST to the
       // SDK adapter instead makes its request conversion read the WHOLE stream
       // into one string before the handler ever looks at the method — the 405
-      // then arrives only after the last byte (bytesSentWhenAnswered ===
-      // declaredBytes) and the process grows by more than the body. Both
-      // assertions below fail in that arrangement; a 405-status-only assertion
-      // would pass in BOTH, which is why the byte count is asserted too.
-      const deleteResult = await streamOversizedRequest(port, 'DELETE', declaredBytes);
+      // then arrives only after the last byte, which this client never sends,
+      // so the request ends with status 0. A client that kept sending would
+      // see a 405 either way, after the process had buffered the whole body.
+      const deleteResult = await sendOversizedRequestHead(port, 'DELETE', declaredBytes);
       expect(deleteResult.status).toBe(405);
       expect(deleteResult.headers).toMatch(/allow: POST/iu);
-      expect(deleteResult.bytesSentWhenAnswered).toBeLessThan(4 * 1024 * 1024);
 
       // PUT, too: the gate keys on "not POST", not on a list of known methods,
       // so an unheard-of method cannot slip past it into the adapter.
-      const putResult = await streamOversizedRequest(port, 'PUT', declaredBytes);
+      const putResult = await sendOversizedRequestHead(port, 'PUT', declaredBytes);
       expect(putResult.status).toBe(405);
-      expect(putResult.bytesSentWhenAnswered).toBeLessThan(4 * 1024 * 1024);
 
       // The listener is unharmed by either — the connections were torn down
       // mid-body, exactly as an abandoned upload would be.
@@ -804,9 +782,7 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
   }, 30_000);
 
   it('still serves a claim-less 2025-era POST (no initialize, no _meta claim) — legacy: stateless is set explicitly, so an old client keeps working against this same endpoint', async () => {
-    const port = 4646;
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       // No `Mcp-Method` header and no `_meta` envelope: nothing claims the
       // modern revision, so this is classified 2025-era. Auth still applies —
@@ -831,9 +807,7 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
   }, 15_000);
 
   it('ignores a stray Mcp-Session-Id header on a modern POST — the request still succeeds', async () => {
-    const port = 4638;
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       const res = await fetch(urlFor(port), {
         method: 'POST',
@@ -849,7 +823,6 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
   }, 15_000);
 
   it("a client that aborts a POST mid tools/call fires the dispatcher's AbortSignal — the 2026-era cancellation signal is the closed request stream, not a notifications/cancelled POST", async () => {
-    const port = 4639;
     let abortObserved = false;
     const started = Promise.withResolvers<void>();
     const metaExecutor: MetaExecutor = (_snapshot, signal) => {
@@ -863,8 +836,7 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
       started.resolve();
       return outcome.promise;
     };
-    const server = makeServer(port, { metaExecutor });
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free, { metaExecutor }));
     const controller = new AbortController();
     try {
       const pending = fetch(urlFor(port), {
@@ -888,9 +860,7 @@ describe('createStreamableHttpServer — 2026-07-28 request handling', () => {
 
 describe('createStreamableHttpServer — listener lifetime', () => {
   it('a second listen() on an already-bound port rejects instead of hanging (EADDRINUSE surfaces via the error listener)', async () => {
-    const port = 4640;
-    const first = makeServer(port);
-    await first.listen();
+    const { server: first, port } = await listenOnFreePort((free) => makeServer(free));
     const second = makeServer(port);
     try {
       await expect(second.listen()).rejects.toThrow();
@@ -901,9 +871,7 @@ describe('createStreamableHttpServer — listener lifetime', () => {
   }, 15_000);
 
   it('a client that aborts mid-body (destroys the socket before sending Content-Length bytes) is handled cleanly — no crash, and the server keeps serving later requests', async () => {
-    const port = 4641;
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       await new Promise<void>((resolve, reject) => {
         const socket = connect(port, '127.0.0.1', () => {
@@ -940,7 +908,6 @@ describe('createStreamableHttpServer — listener lifetime', () => {
 
 describe('createStreamableHttpServer — bounded graceful shutdown', () => {
   it('close() resolves promptly with an in-flight slow tools/call open — the SDK handler aborts its own exchange rather than pinning the listener', async () => {
-    const port = 4642;
     const started = Promise.withResolvers<void>();
     const metaExecutor: MetaExecutor = (_snapshot, signal) => {
       const outcome = Promise.withResolvers<ToolCallOutcome>();
@@ -952,8 +919,7 @@ describe('createStreamableHttpServer — bounded graceful shutdown', () => {
       started.resolve();
       return outcome.promise;
     };
-    const server = makeServer(port, { metaExecutor });
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free, { metaExecutor }));
     const callBody = JSON.stringify(
       modernBody(1, 'tools/call', { name: META_TOOL_NAME, arguments: {} }),
     );
@@ -976,9 +942,7 @@ describe('createStreamableHttpServer — bounded graceful shutdown', () => {
   }, 20_000);
 
   it('a request stuck mid-body forces close() to fall back to closeAllConnections() at ~SHUTDOWN_FORCE_MS rather than hang forever', async () => {
-    const port = 4643;
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     const socket = connect(port, '127.0.0.1');
     try {
       await new Promise<void>((resolve, reject) => {
@@ -1016,11 +980,9 @@ describe('createStreamableHttpServer — bounded graceful shutdown', () => {
 
 describe('createStreamableHttpServer — HTTP request/header timeout hardening', () => {
   it("sets requestTimeout=30000 and headersTimeout=10000 on the underlying http.Server — both tightened below Node's own 300000/60000 defaults", async () => {
-    const port = 4644;
     const createServerMock = vi.mocked(createServer);
     const callsBefore = createServerMock.mock.results.length;
-    const server = makeServer(port);
-    await server.listen();
+    const { server } = await listenOnFreePort((free) => makeServer(free));
     try {
       // The createServer call happens exactly once, synchronously, inside
       // createStreamableHttpServer itself (well before listen() is ever

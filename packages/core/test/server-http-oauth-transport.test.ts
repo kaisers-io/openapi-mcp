@@ -14,11 +14,12 @@ import { createStreamableHttpServer } from '../src/server/sdk/streamable-http.ts
 import type { StreamableHttpServerHandle } from '../src/server/sdk/streamable-http.ts';
 import { loopbackTransport, makeKey, signJwt, startIssuer } from './helpers/oauth-issuer.ts';
 import type { TestIssuer, TestKey } from './helpers/oauth-issuer.ts';
+import { listenOnFreePort } from './helpers/free-port.ts';
 
 // The HTTP front door in OAuth resource-server mode, end to end over real
 // sockets: Protected Resource Metadata, the 401/403 challenges, and a valid
-// token reaching the MCP handler. Ports 4660-4669 and 4680 are disjoint from
-// the other HTTP suites (core 4610-4651 and 4670-4673, CLI 3999/4083/4177/4271).
+// token reaching the MCP handler. Each server listens on a fresh OS-assigned
+// port (freePort), so concurrent suites and runs cannot collide.
 
 const namedOp: NamedOperation = {
   toolName: 'listThings',
@@ -68,55 +69,58 @@ type Running = {
 };
 
 const running: Running[] = [];
-// One distinct port per rejection case (see the port note above).
-const rejectionPorts = [4662, 4663, 4664, 4665];
 
-const start = async (port: number, served = snapshot): Promise<Running> => {
+const start = async (served = snapshot): Promise<Running> => {
   const key = makeKey('ES256', 'k1');
   const issuer = await startIssuer([key]);
-  const audience = `http://127.0.0.1:${String(port)}/mcp`;
-  const oauth = await createOAuthResourceServer(
-    {
-      issuer: issuer.issuer,
-      audience,
-      requiredScopes: ['mcp:tools'],
-      allowPrivateNetwork: false,
-      timeoutMs: 5000,
-    },
-    { transport: loopbackTransport, now: () => Date.now() },
-  );
   const errors: string[] = [];
+  const calls = { count: 0 };
+  const executor: ToolExecutor = () => {
+    calls.count += 1;
+    return Promise.resolve(textOutcome('upstream ok', false));
+  };
+  // The audience names the port, so it is rebuilt with the server for a new one
+  const audienceFor = (port: number): string => `http://127.0.0.1:${String(port)}/mcp`;
+  const { server, port } = await listenOnFreePort(async (free) => {
+    const oauth = await createOAuthResourceServer(
+      {
+        issuer: issuer.issuer,
+        audience: audienceFor(free),
+        requiredScopes: ['mcp:tools'],
+        allowPrivateNetwork: false,
+        timeoutMs: 5000,
+      },
+      { transport: loopbackTransport, now: () => Date.now() },
+    );
+    return createStreamableHttpServer({
+      name: 'oauth-test',
+      version: '1.0.0',
+      snapshot: served,
+      dispatcherDeps: {
+        limiter: { consume: () => true, retryAfterMs: () => 0 },
+        now: () => Date.now(),
+        executor,
+        metaExecutor: createMetaExecutor(),
+        redactor: createRedactor([]),
+      },
+      guard: { allowedOrigins: new Set(), allowedHost: oauth.publicHost, oauth },
+      port: free,
+      onError: (error) => {
+        errors.push(error.message);
+      },
+    });
+  });
   const entry: Running = {
     issuer,
     key,
-    server: undefined as unknown as StreamableHttpServerHandle,
+    server,
     port,
-    audience,
+    audience: audienceFor(port),
     errors,
-    executorCalls: 0,
-  };
-  const executor: ToolExecutor = () => {
-    entry.executorCalls += 1;
-    return Promise.resolve(textOutcome('upstream ok', false));
-  };
-  entry.server = createStreamableHttpServer({
-    name: 'oauth-test',
-    version: '1.0.0',
-    snapshot: served,
-    dispatcherDeps: {
-      limiter: { consume: () => true, retryAfterMs: () => 0 },
-      now: () => Date.now(),
-      executor,
-      metaExecutor: createMetaExecutor(),
-      redactor: createRedactor([]),
+    get executorCalls() {
+      return calls.count;
     },
-    guard: { allowedOrigins: new Set(), allowedHost: oauth.publicHost, oauth },
-    port,
-    onError: (error) => {
-      errors.push(error.message);
-    },
-  });
-  await entry.server.listen();
+  };
   running.push(entry);
   return entry;
 };
@@ -166,8 +170,8 @@ describe('Streamable HTTP — OAuth resource-server mode', () => {
   });
 
   it('serves RFC 9728 Protected Resource Metadata without authentication (GET and HEAD), and 405 for other methods', async () => {
-    const entry = await start(4660);
-    const prmUrl = `http://127.0.0.1:4660/.well-known/oauth-protected-resource/mcp`;
+    const entry = await start();
+    const prmUrl = `http://127.0.0.1:${String(entry.port)}/.well-known/oauth-protected-resource/mcp`;
     const get = await fetch(prmUrl);
     expect(get.status).toBe(200);
     expect(await get.json()).toStrictEqual({
@@ -185,11 +189,11 @@ describe('Streamable HTTP — OAuth resource-server mode', () => {
   });
 
   it('answers an unauthenticated MCP request with 401 and WWW-Authenticate: Bearer resource_metadata=…', async () => {
-    const entry = await start(4661);
+    const entry = await start();
     const response = await call(entry);
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toBe(
-      'Bearer resource_metadata="http://127.0.0.1:4661/.well-known/oauth-protected-resource/mcp", scope="mcp:tools"',
+      `Bearer resource_metadata="http://127.0.0.1:${String(entry.port)}/.well-known/oauth-protected-resource/mcp", scope="mcp:tools"`,
     );
     expect(entry.errors).toStrictEqual([]);
   });
@@ -214,8 +218,7 @@ describe('Streamable HTTP — OAuth resource-server mode', () => {
   ])(
     'rejects a token with %s: 401 invalid_token, nothing dispatched, cause reported without the token',
     async (_label, makeToken) => {
-      const port = rejectionPorts.shift() ?? 0;
-      const entry = await start(port);
+      const entry = await start();
       const token = makeToken(entry);
       const response = await call(entry, token, 'tools/call', {
         name: 'listThings',
@@ -234,7 +237,7 @@ describe('Streamable HTTP — OAuth resource-server mode', () => {
   );
 
   it('answers a token without the required scope with 403 insufficient_scope', async () => {
-    const entry = await start(4666);
+    const entry = await start();
     const response = await call(entry, tokenFor(entry, { scope: 'other' }));
     expect(response.status).toBe(403);
     expect(response.headers.get('www-authenticate')).toMatch(
@@ -243,7 +246,7 @@ describe('Streamable HTTP — OAuth resource-server mode', () => {
   });
 
   it('serves tools/list and tools/call for a valid token', async () => {
-    const entry = await start(4667);
+    const entry = await start();
     const list = await call(entry, tokenFor(entry));
     expect(list.status).toBe(200);
     const listed = (await list.json()) as { result: { tools: { name: string }[] } };
@@ -257,7 +260,7 @@ describe('Streamable HTTP — OAuth resource-server mode', () => {
   });
 
   it('puts call_operation (discover mode) behind the same token check as any direct tool call', async () => {
-    const entry = await start(4680, discoverSnapshot);
+    const entry = await start(discoverSnapshot);
     const params = { name: 'call_operation', arguments: { name: 'listThings' } };
     const anonymous = await call(entry, undefined, 'tools/call', params);
     expect(anonymous.status).toBe(401);
@@ -270,7 +273,7 @@ describe('Streamable HTTP — OAuth resource-server mode', () => {
   });
 
   it('keeps the Host check in front of everything: a foreign Host gets 403, even for the metadata document', async () => {
-    const entry = await start(4668);
+    const entry = await start();
     const { request } = await import('node:http');
     const status = await new Promise<number | undefined>((resolve, reject) => {
       const req = request(

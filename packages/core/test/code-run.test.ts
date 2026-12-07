@@ -278,9 +278,17 @@ describe('runScript — limits', () => {
   });
 
   it('caps the logs, empty lines included', async () => {
-    const report = await run('for (let i = 0; i < 100000; i++) console.log(""); return 1;');
-    expect(report.ok).toBe(true);
-    expect(report.logs).toHaveLength(SCRIPT_LIMITS.logBytes);
+    // A small cap keeps the loop short: with the real 10 000-byte cap the
+    // script needed 100 000 calls, which overran the 2 s limit on a slow runner
+    // and turned the result into a timeout. Each empty line counts one byte.
+    const logBytes = 100;
+    const report = await run(
+      `for (let i = 0; i < ${String(logBytes * 3)}; i++) console.log(""); return 1;`,
+      echo,
+      { ...LIMITS, logBytes },
+    );
+    expect(report).toMatchObject({ ok: true, result: 1 });
+    expect(report.logs).toHaveLength(logBytes);
     expect(report.logsTruncated).toBe(true);
   });
 
