@@ -39,11 +39,17 @@ jobs:
       # An empty `node` falls back to .node-version (the dev pin); 24.11.0 and 22.19.0 are the floors of
       # the two supported lines in the published engines range (^22.19.0 || >=24.11.0). '26' is the
       # newest LTS line, which >=24.11.0 also admits; it takes the latest 26.x release.
-      # macOS runs on every pull request and on main: the repository is public, so hosted runners
-      # cost nothing, and the platform-specific code paths (fsync, compile cache) are gated per change.
+      # A pull request runs macOS on the dev pin only; a push to main runs all eight legs. The
+      # platform-specific code paths (fsync, compile cache) run in every macOS leg, so the dev pin
+      # gates them per change, and Ubuntu gates every Node version. The macOS runner pool is small
+      # and shared, and its Node floors and 26 found only timing flakes, so they run after the merge.
+      # Before a release tag, main's run for that commit must be green (CONTRIBUTING.md, "Releasing").
+      # fail-fast is off, so a flaky leg cannot cancel the required ones.
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
         node: ['', '26', '24.11.0', '22.19.0']
+        exclude: ${{ github.event_name == 'pull_request' && fromJSON('[{"os":"macos-latest","node":"26"},{"os":"macos-latest","node":"24.11.0"},{"os":"macos-latest","node":"22.19.0"}]') || fromJSON('[]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
