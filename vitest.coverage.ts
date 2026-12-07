@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Profiler } from 'node:inspector';
@@ -66,12 +67,14 @@ const readChildScripts = async (dir: string): Promise<ScriptCoverage[][]> => {
       try {
         raw = JSON.parse(text) as typeof raw;
       } catch (error) {
-        // Not skipped: a child that left half a file was killed while Node
-        // wrote it, and its lines would silently drop out of the gate. The
-        // cause is in the test that signalled it (cli-subprocess.ts stopChild).
+        // Not skipped: the child's lines would silently drop out of the gate.
+        // One way to get here is a child interrupted while Node wrote the
+        // file, such as a second signal during its shutdown (stopChild in
+        // packages/cli/test/cli-subprocess.ts waits instead).
         throw new Error(
-          `child coverage ${name} is not valid JSON (${String(text.length)} bytes): a child ` +
-            'process was killed while it wrote its coverage; stop children with stopChild',
+          `child coverage ${name} is not valid JSON (${String(Buffer.byteLength(text))} bytes): ` +
+            `${String(error)}. A child process that was interrupted while it wrote its ` +
+            'coverage can leave such a file',
           { cause: error },
         );
       }
