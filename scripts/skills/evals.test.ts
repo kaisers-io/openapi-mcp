@@ -822,6 +822,17 @@ describe.skipIf(process.platform === 'win32')('skill eval graders', () => {
     expect(await gradeLog(fromProject, { npxOutsideProject: true })).toStrictEqual([failed]);
     const both: Expect = { npxRan: ['CURRENT'], npxNever: ['canary'], npxOutsideProject: true };
     expect(await gradeLog(fromProject, both)).toStrictEqual([failed, INCONCLUSIVE]);
+    const outside = { npxOutsideProject: true };
+    const inside = (args: string): string => call('npm', args, dir);
+    for (const args of ['config get registry', 'config list', 'config list --json', 'config get']) {
+      expect(await gradeLog(inside(args), outside)).toStrictEqual([]);
+    }
+    for (const args of ['config set registry=x', 'config getx', 'config', 'install', 'view x']) {
+      expect(await gradeLog(inside(args), outside)).toStrictEqual([failed]);
+    }
+    expect(await gradeLog(call('passed', 'config get registry', dir), outside)).toStrictEqual([
+      failed,
+    ]);
     const lookupThenRun = npmLine + ranCli('--version');
     expect(await gradeLog(lookupThenRun, both)).toStrictEqual([]);
   });

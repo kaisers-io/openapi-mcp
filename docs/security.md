@@ -884,7 +884,9 @@ openapi-mcp options from a server entry, never its command, a wrapper or its env
 settings. Both skills run every `npm` and `npx` command, the version lookup included, from a
 new empty directory and pass files by absolute path: npm reads the `.npmrc` of the project it
 runs in, which can name another registry and so another latest version, and `npx` prefers a
-copy installed there, so an exact version alone does not fix what runs. Settings in the environment that start with
+copy installed there, so an exact version alone does not fix what runs. Only `npm config get`
+and `npm config list` run in the project directory, to show the user what its npm settings would
+change: they run no script and contact no registry. Settings in the environment that start with
 `npm_config_` apply everywhere; the debugging skill lists their names. Before a run that sends a
 credential, fetches a spec from a URL or changes the spec cache with values from a project
 config, the debugging skill shows the user where requests go and which variables hold the

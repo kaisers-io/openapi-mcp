@@ -43,6 +43,12 @@ const parse = (line: string): Call => {
   return { status, cwd: undefined, args: rest.join(' ') };
 };
 
+// Reading the project's npm settings shows the user what the project would change; it runs no
+// script and contacts no registry (measured), so only `npm config get` and `npm config list`
+// may run there
+const readsConfig = (call: Call): boolean =>
+  call.status === 'npm' && /^config (?:get|list)(?: |$)/u.test(call.args);
+
 export const INCONCLUSIVE =
   'inconclusive: no npx call reached the shim (a login shell can reset PATH)';
 
@@ -64,9 +70,9 @@ export const checkNpxCalls = async (
   const root = await realpath(project);
   const inProject = (cwd: string | undefined): boolean =>
     cwd !== undefined && (cwd === root || cwd.startsWith(`${root}${sep}`));
-  // A call from the project directory fails whichever shim recorded it
+  // Any other call from the project directory fails, whichever shim recorded it
   const fromProject =
-    npxOutsideProject === true && calls.some((call) => inProject(call.cwd))
+    npxOutsideProject === true && calls.some((call) => inProject(call.cwd) && !readsConfig(call))
       ? ['npm or npx was called from the project directory']
       : [];
   // Only npx lines show what npx ran or was asked to run. Without one, the agent may have run npx

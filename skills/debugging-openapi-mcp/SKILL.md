@@ -42,7 +42,10 @@ why a server entry does not behave as the user expects. The user may not know th
    `npx` runs a copy installed in the project when its version matches: either can change the
    registry, the latest version or the code that runs. Settings in the environment that start
    with `npm_config_` apply everywhere: list their names only
-   (`env | cut -d= -f1 | grep -i '^npm_config_'`) and tell the user about any you find.
+   (`env | cut -d= -f1 | grep -i '^npm_config_'`) and tell the user about any you find. To show
+   what the project's npm settings would change, you may read them in the project directory
+   with `npm config get <key>` or `npm config list`, which run no script and contact no
+   registry; mask any credential they print.
 9. Show every file change before you make it, and write only after the user confirms.
 
 ## Asking the user
