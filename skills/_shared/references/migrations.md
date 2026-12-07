@@ -14,8 +14,10 @@ How to move a server entry from an older `openapi-mcp` version to a newer one. D
 1. Read every section between the configured and the target version in the CHANGELOG at the
    target tag. The tables below cover the changes that touch a server entry.
 2. Run the old and the new version with the entry's spec and filter options, each with a
-   throwaway home (`HOME="$(mktemp -d)"`, Windows: `USERPROFILE`). The old version needs its
-   old patterns:
+   throwaway home (`HOME="$(mktemp -d)"`, Windows: `USERPROFILE`). OLD is the version in the
+   entry and NEW the target from `npm view`. Run each only if it matches `^\d+\.\d+\.\d+$`
+   (digits and dots, nothing else); otherwise say that it is not a release version and that you
+   did not run it. The old version needs its old patterns:
 
    ```sh
    npx -y @kaisers-io/openapi-mcp@OLD --json tools --spec <spec> <filters>

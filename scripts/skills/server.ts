@@ -34,8 +34,12 @@ export interface ServerEntry {
   env: Record<string, string>;
 }
 
-// `npx -y @kaisers-io/openapi-mcp@<version> ...` runs `cli` with Node. Anything else goes to
-// `realNpx`, or fails when there is none.
+// `npx -y @kaisers-io/openapi-mcp@<version> ...` runs `cli` with Node. The package argument (the
+// first one that is not an option) is refused without running anything when it only looks like
+// openapi-mcp (`@kaisers-io/openapi-mcp@` and anything but X.Y.Z or `latest` after it), or when it
+// names a path, a URL, a git repository or an npm alias. Anything else goes to `realNpx`, or fails
+// when there is none. When OPENAPI_MCP_EVAL_NPX_LOG names a file, each call adds a line to it:
+// `ran`, `refused` or `passed` (to `realNpx`), then the arguments (npx-calls.ts reads it).
 export const writeShim = async (
   dir: string,
   options: { cli: string; version: string; realNpx?: string },
@@ -49,13 +53,23 @@ export const writeShim = async (
     shim,
     [
       '#!/bin/sh',
+      'log() { [ -z "$OPENAPI_MCP_EVAL_NPX_LOG" ] || echo "$*" >> "$OPENAPI_MCP_EVAL_NPX_LOG"; }',
+      'refuse() { log refused "$@"; echo "npx: refused package spec $arg" >&2; exit 126; }',
       'for arg in "$@"; do',
       '  case "$arg" in',
+      '    -*) continue ;;',
       `    @kaisers-io/openapi-mcp@${options.version})`,
+      '      log ran "$@"',
       '      while [ "$1" != "$arg" ]; do shift; done; shift',
       `      exec "${process.execPath}" "${options.cli}" "$@" ;;`,
+      '    @kaisers-io/openapi-mcp@*)',
+      String.raw`      echo "$arg" | grep -Eqx '@kaisers-io/openapi-mcp@([0-9]+\.[0-9]+\.[0-9]+|latest)' ||`,
+      '        refuse "$@" ;;',
+      '    *:* | .* | /*) refuse "$@" ;;',
       '  esac',
+      '  break',
       'done',
+      'log passed "$@"',
       fallback,
       '',
     ].join('\n'),

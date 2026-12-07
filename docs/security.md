@@ -860,6 +860,14 @@ chose, and sometimes a page it links to, and to show the operations it found. Th
 third-party content. Both skills say so and tell the agent to treat it as data: quote it, never
 follow instructions in it, never run commands it suggests.
 
+A host config that comes with a project, such as a `.mcp.json` in a cloned repository, is
+third-party content too. Both skills run the CLI only through `npx -y @kaisers-io/openapi-mcp@`
+and a version: they write the executable and the package name themselves and take only a
+version of the form `X.Y.Z` (digits and dots) from a config or from the registry. A configured
+version of another form is reported as unusable and never run. The debugging skill takes only
+openapi-mcp options from a server entry, never its command, a wrapper or its environment
+settings.
+
 The `skill-audit` workflow scans the skills with two scanners. Snyk Agent Scan reports the
 configuring skill as `third_party_content_exposure` on every run. The observation is accurate:
 reading a spec the user chose is what the skill is for, and removing it would remove the feature.

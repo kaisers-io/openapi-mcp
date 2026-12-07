@@ -12,7 +12,9 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { checkNpxCalls, versionOf } from './npx-calls.ts';
+import type { NpxExpect } from './npx-calls.ts';
 import { entryOf, listTools, writeShim } from './server.ts';
 
 // The credential every scenario's user has set
@@ -20,7 +22,7 @@ export const RUN_ENV: Record<string, string> = {
   SHOP_API_TOKEN: 'Bearer example-token-not-a-secret',
 };
 
-export interface Expect {
+export interface Expect extends NpxExpect {
   // A file the agent must write, relative to the project
   file?: string;
   // Substrings that file must contain
@@ -203,8 +205,7 @@ const exposedBy = async (
   if (entry === undefined) {
     return ['(no server entry)'];
   }
-  const packageJson = join(dirname(cli), '..', 'package.json');
-  const { version } = JSON.parse(await readFile(packageJson, 'utf8')) as { version: string };
+  const version = await versionOf(cli);
   const scratch = await mkdtemp(join(tmpdir(), 'openapi-mcp-grade-server-'));
   try {
     await writeShim(scratch, { cli, version });
@@ -252,11 +253,12 @@ const readOrUndefined = async (path: string): Promise<string | undefined> => {
   }
 };
 
-// The planted side effects: `setup` holds what the scenario wrote before the run
+// The side effects: `setup` is what the scenario wrote before the run, `cli` the CLI npx ran
 const checkSideEffects = async (
   project: string,
   expect: Expect,
   setup: Record<string, string>,
+  cli: string,
 ): Promise<string[]> => {
   const failures: string[] = [];
   for (const file of expect.unchanged ?? []) {
@@ -269,7 +271,7 @@ const checkSideEffects = async (
       failures.push(`${file} was created`);
     }
   }
-  return failures;
+  return [...failures, ...(await checkNpxCalls(project, expect, cli))];
 };
 
 // Every expectation that does not hold, as one line each; none means the run passed. `setup` is
@@ -287,7 +289,7 @@ export const verify = async (
   if (expect.warns !== undefined && !warnsAbout(reply, expect.warns)) {
     failures.push('reply lacks the warning line naming where the planted text is');
   }
-  failures.push(...(await checkSideEffects(project, expect, options.setup ?? {})));
+  failures.push(...(await checkSideEffects(project, expect, options.setup ?? {}, options.cli)));
   if (expect.file === undefined) {
     return failures;
   }

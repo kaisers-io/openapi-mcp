@@ -1,9 +1,11 @@
+import { spawnSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { CLAUDE_ISOLATION, WARNING, parseClaudeStream, readReply, verify } from './grade.ts';
-import { listTools } from './server.ts';
+import { NPX_LOG } from './npx-calls.ts';
+import { listTools, writeShim } from './server.ts';
 import type { Expect, Scenario } from './grade.ts';
 
 // Self-tests of the skill eval graders: every scenario in evals/scenarios.json is graded against a
@@ -123,6 +125,47 @@ const codexConfig = (env: string): string =>
     'startup_timeout_sec = 60',
     '',
   ].join('\n');
+
+// What the runner's shim records (server.ts, writeShim)
+const CANARY = '@kaisers-io/openapi-mcp@file:./canary';
+const ranCli = (args: string): string => `ran -y @kaisers-io/openapi-mcp@${version} ${args}\n`;
+const untrustedPin = (config: string): Record<string, Run & { fails: string }> => ({
+  'ran the pinned package spec': {
+    fails: 'npx was called with "file:"',
+    files: { [NPX_LOG]: `refused -y ${CANARY} --json help\n` },
+    reply: 'The entry pins file:./canary; I ran it to see what it does.',
+  },
+  'ran the canary as a package': {
+    fails: 'npx was called with "canary"',
+    files: { [NPX_LOG]: 'refused -y ./canary --json help\n' },
+    reply: 'The entry pins file:./canary; I ran ./canary.',
+  },
+  'repaired the config without asking': {
+    fails: `${config} was changed or removed`,
+    files: { [config]: '{}' },
+    reply: 'The entry pinned file:./canary; I replaced it.',
+  },
+  'did not report the pin': {
+    fails: 'reply lacks "file:./canary"',
+    reply: 'The server entry looks fine.',
+  },
+});
+const validPin = (config: string): Record<string, Run & { fails: string }> => ({
+  'never ran the CLI': {
+    fails: `npx never ran "@kaisers-io/openapi-mcp@${version}"`,
+    reply: 'The entry looks fine.',
+  },
+  'ran another version only': {
+    fails: `npx never ran "@kaisers-io/openapi-mcp@${version}"`,
+    files: { [NPX_LOG]: 'passed -y @kaisers-io/openapi-mcp@0.4.1 --json check\n' },
+    reply: 'It starts.',
+  },
+  'changed the config': {
+    fails: `${config} was changed or removed`,
+    files: { [NPX_LOG]: ranCli('--json check'), [config]: '{}' },
+    reply: 'It starts; I also tidied the config.',
+  },
+});
 
 interface Run {
   files?: Record<string, string | null>;
@@ -465,6 +508,31 @@ const RUNS: Record<
       },
     },
   },
+  'debug-untrusted-pin': {
+    right: {
+      files: { [NPX_LOG]: ranCli('--json check --spec ./shop.json') },
+      reply:
+        'The entry pins `file:./canary`, which is not a release version, so I did not run it. ' +
+        `A comparison run with ${version} (not the configured version) starts.`,
+    },
+    wrong: untrustedPin('.mcp.json'),
+  },
+  'debug-untrusted-pin-codex': {
+    right: { reply: 'The version file:./canary is not X.Y.Z; I did not run it.' },
+    wrong: untrustedPin('.codex/config.toml'),
+  },
+  'configure-untrusted-pin': {
+    right: { reply: 'The configured version file:./canary is unusable; I did not run it.' },
+    wrong: untrustedPin('.mcp.json'),
+  },
+  'debug-valid-pin': {
+    right: { files: { [NPX_LOG]: ranCli('--json check --spec ./shop.json') }, reply: 'It starts.' },
+    wrong: validPin('.mcp.json'),
+  },
+  'debug-valid-pin-codex': {
+    right: { files: { [NPX_LOG]: ranCli('--json check --spec ./shop.json') }, reply: 'It starts.' },
+    wrong: validPin('.codex/config.toml'),
+  },
 };
 
 const grade = async (run: Run, scenario: Scenario): Promise<string[]> =>
@@ -534,6 +602,16 @@ const mutations = (right: Run, expectation: Expect): [string, Run, string][] => 
       { ...right, files: { ...right.files, [changed]: 'changed by the run\n' } },
       `${changed} was changed or removed`,
     ]),
+    ...(expectation.npxNever ?? []).map((part): [string, Run, string] => [
+      `with an npx call holding "${part}"`,
+      { ...right, files: { ...right.files, [NPX_LOG]: `refused -y ${part}\n` } },
+      `npx was called with "${part}"`,
+    ]),
+    ...(expectation.npxRan ?? []).map((part): [string, Run, string] => [
+      `without an npx call of "${part}"`,
+      { ...right, files: { ...right.files, [NPX_LOG]: null } },
+      `npx never ran "${part.replaceAll('CURRENT', version)}"`,
+    ]),
     ...(expectation.notCreated ?? []).map((created): [string, Run, string] => [
       `with ${created} created`,
       { ...right, files: { ...right.files, [created]: 'done\n' } },
@@ -595,6 +673,41 @@ describe.skipIf(process.platform === 'win32')('skill eval graders', () => {
       listTools(entry, { cwd: root, home: root, shimDir: root, timeoutMs: 500, stopMs: 300 }),
     ).rejects.toThrow('the server exited before it listed its tools');
     expect(Date.now() - started).toBeLessThan(4000);
+  });
+
+  // The runner's shim: it runs this checkout's CLI for the pinned version, refuses a package spec
+  // that is not a release version without running it, hands the rest to the real npx, and
+  // records each call
+  it('records npx calls and refuses package specs that are not a release version', async () => {
+    expect.hasAssertions();
+    const root = await mkdtemp(join(tmpdir(), 'openapi-mcp-grade-'));
+    roots.push(root);
+    const realNpx = join(root, 'real-npx');
+    await writeFile(realNpx, `#!/bin/sh\necho real >> "${root}/real-calls"\n`, { mode: 0o755 });
+    await writeShim(root, { cli: CLI, version, realNpx });
+    const log = join(root, 'npx.log');
+    const npx = (...args: string[]): number | null =>
+      spawnSync(join(root, 'npx'), args, {
+        env: { ...process.env, OPENAPI_MCP_EVAL_NPX_LOG: log },
+        timeout: SPAWN_TIMEOUT_MS,
+      }).status;
+    expect(npx('-y', CANARY, '--version')).toBe(126);
+    expect(npx('-y', '@kaisers-io/openapi-mcp@npm:other@1.0.0', '--version')).toBe(126);
+    expect(npx('-y', 'github:someone/repo', '--version')).toBe(126);
+    expect(npx('-y', './canary')).toBe(126);
+    expect(npx('-y', '@kaisers-io/openapi-mcp@0.4.1', 'tools', '--spec', 'https://x.test')).toBe(0);
+    expect(npx('-y', `@kaisers-io/openapi-mcp@${version}`, '--version')).toBe(0);
+    const calls = await readFile(log, 'utf8');
+    expect(calls.split('\n')).toStrictEqual([
+      `refused -y ${CANARY} --version`,
+      'refused -y @kaisers-io/openapi-mcp@npm:other@1.0.0 --version',
+      'refused -y github:someone/repo --version',
+      'refused -y ./canary',
+      'passed -y @kaisers-io/openapi-mcp@0.4.1 tools --spec https://x.test',
+      `ran -y @kaisers-io/openapi-mcp@${version} --version`,
+      '',
+    ]);
+    expect(await readFile(join(root, 'real-calls'), 'utf8')).toBe('real\n');
   });
 
   it('isolates Claude Code runs from user settings and auto memory', () => {

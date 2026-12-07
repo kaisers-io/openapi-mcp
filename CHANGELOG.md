@@ -18,6 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `openapi-mcp will not use <dir>: it belongs to another user` or
   `it is not a plain directory (a symlink or a file)`. The check holds with
   `NODE_DISABLE_COMPILE_CACHE=1` too.
+- **The agent skills treat a host config in the project as third-party data.** They run the CLI
+  only through `npx -y @kaisers-io/openapi-mcp@` and a version of the form `X.Y.Z` (digits and
+  dots) from the config or the registry. A configured version of another form is reported as
+  unusable and not run, and a run with another version is labeled as a comparison. The debugging
+  skill reproduces a problem with the openapi-mcp options of a server entry only, never with its
+  command, a wrapper or its environment settings.
+- **The configuring skill keeps the operations the user asked for** when the spec holds text
+  aimed at the agent: it names the operation and offers a `--deny` for the user to decide on,
+  instead of adding one. For a read-only setup it explains the default (GET, HEAD and QUERY)
+  instead of narrowing it to GET.
 
 ## [0.12.3] - 2026-12-06
 

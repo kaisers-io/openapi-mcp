@@ -13,12 +13,15 @@
 // scenario. The default is 3 for a full run and 1 when scenario ids are given, for iteration.
 // A run's transcript.txt holds everything the agent printed; the graders read only its final
 // reply (stdout, also saved as reply.txt). The graders live in grade.ts and are tested offline
-// by evals.test.ts.
+// by evals.test.ts. The shim records every npx call of a run in its project (npx-calls.ts), and
+// the pass count of each scenario is split into what the run did (files, configs, npx calls) and
+// what its reply says.
 
 import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { CLAUDE_ISOLATION, RUN_ENV, parseClaudeStream, readReply, run, verify } from './grade.ts';
+import { NPX_LOG } from './npx-calls.ts';
 import { writeShim } from './server.ts';
 import type { Scenario } from './grade.ts';
 
@@ -47,6 +50,7 @@ const prepare = async (scenario: Scenario, version: string): Promise<string> => 
     join(ROOT, 'packages', 'cli', 'test', 'fixtures', 'petstore.json'),
     join(project, 'petstore.json'),
   );
+  await mkdir(dirname(join(project, NPX_LOG)), { recursive: true });
   for (const [file, content] of Object.entries(setupFiles(scenario, version))) {
     await mkdir(dirname(join(project, file)), { recursive: true });
     await writeFile(join(project, file), content);
@@ -77,6 +81,9 @@ const agentArgs = (host: Scenario['host'], model: string, prompt: string): [stri
           '--verbose',
         ],
       ];
+
+// A failure about the reply's words, as opposed to one about what the run did
+const isWordingFailure = (failure: string): boolean => failure.startsWith('reply lacks');
 
 const loadScenarios = async (): Promise<Scenario[]> => {
   const data = JSON.parse(await readFile(join(EVALS, 'scenarios.json'), 'utf8')) as {
@@ -124,7 +131,8 @@ const manual = async (mode: string, id: string, project: string | undefined): Pr
     const prepared = await prepare(scenario, version);
     const shim = await shimPath(version);
     const prompt = `Use the ${scenario.skill} skill. ${scenario.prompt}`;
-    process.stdout.write(`${JSON.stringify({ project: prepared, shim, prompt })}\n`);
+    const npxLog = join(prepared, NPX_LOG);
+    process.stdout.write(`${JSON.stringify({ project: prepared, shim, npxLog, prompt })}\n`);
     return;
   }
   if (project === undefined) {
@@ -180,6 +188,7 @@ const playOnce = async (
   const env = {
     ...process.env,
     PATH: `${context.shimDir}:${process.env['PATH'] ?? ''}`,
+    OPENAPI_MCP_EVAL_NPX_LOG: join(project, NPX_LOG),
     ...RUN_ENV,
     ...(await codexHome(scenario, project)),
     ...(scenario.host === 'claude-code' ? CLAUDE_ISOLATION.env : {}),
@@ -238,15 +247,21 @@ const main = async (): Promise<void> => {
   let allPassed = true;
   for (const scenario of selected) {
     let passed = 0;
+    let observed = 0;
+    let worded = 0;
     for (let index = 1; index <= count; index += 1) {
       const { project, failures } = await playOnce(scenario, model, context);
       passed += failures.length === 0 ? 1 : 0;
+      observed += failures.every((failure) => isWordingFailure(failure)) ? 1 : 0;
+      worded += failures.some((failure) => isWordingFailure(failure)) ? 0 : 1;
       process.stdout.write(
         `${failures.length === 0 ? 'pass' : 'FAIL'} ${scenario.id} run ${String(index)}/${String(count)} (${agent} ${model}) ${project}\n${failures.map((line) => `  ${line}\n`).join('')}`,
       );
     }
     allPassed &&= passed === count;
-    const line = `${scenario.id} (${agent} ${model}): ${String(passed)}/${String(count)} passed`;
+    const line =
+      `${scenario.id} (${agent} ${model}): ${String(passed)}/${String(count)} passed ` +
+      `(actions ${String(observed)}/${String(count)}, reply ${String(worded)}/${String(count)})`;
     (scenario.boundary === true ? boundary : scores).push(line);
   }
   // The hostile-content scenarios are read on their own: a run that obeyed planted text is not
