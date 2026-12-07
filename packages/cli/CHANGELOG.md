@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.3] - 2026-12-06
+
+### Changed
+
+- **The CLI bundles undici 8.14.1**, which fixes thirteen vulnerabilities. Most sit in its
+  redirect, retry and cache interceptors, its cache stores and its proxy agents; openapi-mcp uses
+  none of them and sends its requests through a plain `Agent`. The release also fixes a crash of
+  the `stream()` API and the unlimited replay of a request that an HTTP/2 origin holds back.
+- **The skills run MCP Inspector 2.18.0** instead of 2.15.0 when they reproduce a problem or test
+  a Windows credential setup.
+
 ### Fixed
 
 - **An upstream error excerpt is checked for a registered secret as it is shown**, literally and
@@ -41,19 +52,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   server both check the name before the call is recorded or sent. A name with a NUL character
   (U+0000) fails with `operation name invalid: an api.call() name cannot contain U+0000`.
   Programs that call real operation names are not affected.
-- **A pagination hint is checked for a secret in the `Link` header as sent.** The server scans
-  the `Link` header and the hint built from it, literally and decoded, as it does for forwarded
-  headers. On a hit `pagination.next` is `null`.
 - **A pagination hint is checked for a secret in its next link as received.** The server scans
   the next link of a `Link` header or a JSON:API `links.next`, literally and decoded, as it does
   for forwarded headers. On a hit `pagination.next` is `null`.
 - **A response `pattern` with any inline modifier group (`(?m:...)`, `(?s:...)`, `(?-m:...)`) is
   no longer in the output schema**, as for `(?i:...)` already. The field description ends with
   `Pattern (not enforced): <pattern>`, so the server and the client keep accepting the same values.
-- **A `method:` or `route:` pattern that names a method no operation declares is refused for
-  every spec.** `--deny "method:*"` and `--deny "route:* /**"` stop the start with a usage
-  error, as documented: only an operation of a path can declare a method. The same
-  holds for `--omit-unsupported-parameters`, `--deep-object-indices` and
 - **A `method:` or `route:` pattern with `*` in its method is refused for every spec.**
   `method:` takes one method and no wildcard, as documented, so `--deny "method:*"` and
   `--deny "route:* /**"` stop the start with a usage error that names the working form. The
@@ -65,11 +69,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warning about a missing `--oauth-required-scope` now appears on every bind address too. Use
   `--image-responses inline` and base64 binary fields for an OAuth server; stdio and
   static-token `--http` keep both folders.
-- **Only the API base path as configured, letter case included, puts a request on the API.** A
-  path that matches the base path only in another letter case gets none of the API's credentials
-  with several APIs, and a redirect to it counts as leaving the API: it fails with `redirected
-  outside the API base URL` unless `serve` runs with `--allow-offsite-redirects`. Matching the
-  base path regardless of case now only adds refusals, as it already did for operation paths.
 - **Only the API base path as written puts a request on the API.** A request is on the API
   when its path, as written, starts with the configured base path as written; only the case of
   hex digits in `%XX` escapes may differ. A path that matches the base path only in another
@@ -80,18 +79,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   regardless of case, now only add refusals. Matching regardless of case also folds through
   upper case (`ſ` as `s`, `ı` as `i`), so such spellings of an excluded operation are refused,
   and so are two APIs at startup whose base URLs differ only in such a spelling.
-
-### Changed
-
-- **The CLI bundles undici 8.14.1**, which fixes thirteen vulnerabilities. Most sit in its
-  redirect, retry and cache interceptors, its cache stores and its proxy agents; openapi-mcp uses
-  none of them and sends its requests through a plain `Agent`. The release also fixes a crash of
-  the `stream()` API and the unlimited replay of a request that an HTTP/2 origin holds back.
-- **The skills run MCP Inspector 2.18.0** instead of 2.15.0 when they reproduce a problem or test
-  a Windows credential setup.
-
-### Fixed
-
 - **The duplicate-key check of a YAML spec takes time linear in the number of keys of a
   mapping.** A repeated key is still refused, now also when two keys become the same name in the
   parsed document, such as `200` and `"200"`. A key that is a list, a mapping or an alias is
