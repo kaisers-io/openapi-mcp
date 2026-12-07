@@ -1,24 +1,78 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
 const bin = fileURLToPath(new URL('../bin/openapi-mcp.mjs', import.meta.url));
+const petstore = fileURLToPath(new URL('fixtures/petstore.json', import.meta.url));
 
-// Runs `--version` under umask 022 (the common default) with a fresh HOME:
-// the compile-cache directory Node would otherwise create 0755 must not
-// leave the app root world-listable
-const runVersion = (home: string): number | null => {
-  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home };
+// Loaded with --import before the stub: records the mode of each directory right after
+// mkdirSync returns (before any chmod), and reports another owner for OPENAPI_MCP_TEST_FOREIGN
+// in lstat, the one way to show a directory of another user without root
+const preload = `
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+const { mkdirSync, lstatSync, appendFileSync } = fs;
+const realLstat = fsp.lstat;
+const log = process.env.OPENAPI_MCP_TEST_LOG;
+const foreign = process.env.OPENAPI_MCP_TEST_FOREIGN;
+fs.mkdirSync = (path, options) => {
+  const result = mkdirSync(path, options);
+  appendFileSync(log, (lstatSync(path).mode & 0o777).toString(8) + '\\n');
+  return result;
+};
+const owned = (path, info) =>
+  path === foreign ? Object.assign(Object.create(info), { uid: info.uid + 1 }) : info;
+fs.lstatSync = (path, options) => owned(path, lstatSync(path, options));
+fsp.lstat = async (path, options) => owned(path, await realLstat(path, options));
+syncBuiltinESMExports();
+`;
+
+type Run = { status: number | null; stderr: string; created: string[] };
+
+// Runs the stub with a fresh HOME, under umask 022 (the common default) unless a test says
+// otherwise
+const runBin = (
+  home: string,
+  args: readonly string[] = ['--version'],
+  opts: { umask?: string; env?: NodeJS.ProcessEnv } = {},
+): Run => {
+  const log = `${home}.log`;
+  const preloadFile = `${home}.preload.mjs`;
+  writeFileSync(log, '');
+  writeFileSync(preloadFile, preload);
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, OPENAPI_MCP_TEST_LOG: log };
   delete env['NODE_DISABLE_COMPILE_CACHE'];
   const result = spawnSync(
     'sh',
-    ['-c', 'umask 022 && exec "$0" "$1" --version', process.execPath, bin],
-    { env, encoding: 'utf8', timeout: 30_000 },
+    [
+      '-c',
+      `umask ${opts.umask ?? '022'} && exec "$0" --import "$@"`,
+      process.execPath,
+      preloadFile,
+      bin,
+      ...args,
+    ],
+    { env: { ...env, ...opts.env }, encoding: 'utf8', timeout: 30_000 },
   );
-  return result.status;
+  const created = readFileSync(log, 'utf8').split('\n').filter(Boolean);
+  rmSync(log);
+  rmSync(preloadFile);
+  return { status: result.status, stderr: result.stderr, created };
 };
 
 const modeOf = (path: string): number => statSync(path).mode & 0o777;
@@ -40,28 +94,94 @@ describe.skipIf(process.platform === 'win32')(
 
     it('creates every app directory 0700 on the very first run, even for --version', () => {
       const home = freshHome();
-      expect(runVersion(home)).toBe(0);
+      expect(runBin(home).status).toBe(0);
       const appDir = join(home, '.kaisers-io');
       expect(modeOf(appDir)).toBe(0o700);
       expect(modeOf(join(appDir, 'openapi-mcp'))).toBe(0o700);
       expect(modeOf(join(appDir, 'openapi-mcp', 'compile-cache'))).toBe(0o700);
     }, 60_000);
 
-    it('leaves an existing ancestor alone and repairs only its own cache directory', () => {
+    it('creates each directory 0700 from the start under umask 000', () => {
+      const home = freshHome();
+      const run = runBin(home, ['--version'], { umask: '000' });
+      expect(run.status).toBe(0);
+      expect(run.created).toEqual(['700', '700', '700']);
+    }, 60_000);
+
+    it('leaves a searchable cache directory under a restrictive umask', () => {
+      const home = freshHome();
+      expect(runBin(home, ['--version'], { umask: '177' }).status).toBe(0);
+      expect(modeOf(join(home, '.kaisers-io', 'openapi-mcp', 'compile-cache'))).toBe(0o700);
+    }, 60_000);
+
+    it('leaves a 0755 vendor directory alone and closes its own directories', () => {
       const home = freshHome();
       const appRoot = join(home, '.kaisers-io', 'openapi-mcp');
-      mkdirSync(join(appRoot, 'compile-cache'), { recursive: true, mode: 0o755 });
-      expect(runVersion(home)).toBe(0);
+      mkdirSync(join(appRoot, 'compile-cache'), { recursive: true });
+      chmodSync(join(home, '.kaisers-io'), 0o755);
+      chmodSync(appRoot, 0o777);
+      chmodSync(join(appRoot, 'compile-cache'), 0o755);
+      expect(runBin(home).status).toBe(0);
       expect(modeOf(join(home, '.kaisers-io'))).toBe(0o755);
+      expect(modeOf(appRoot)).toBe(0o700);
       expect(modeOf(join(appRoot, 'compile-cache'))).toBe(0o700);
+    }, 60_000);
+
+    it('closes a vendor directory others can write to', () => {
+      const home = freshHome();
+      mkdirSync(join(home, '.kaisers-io'));
+      chmodSync(join(home, '.kaisers-io'), 0o775);
+      expect(runBin(home).status).toBe(0);
+      expect(modeOf(join(home, '.kaisers-io'))).toBe(0o700);
+    }, 60_000);
+
+    it('starts without a cache and changes nothing when the app root has another owner', () => {
+      const home = freshHome();
+      const appRoot = join(home, '.kaisers-io', 'openapi-mcp');
+      mkdirSync(appRoot, { recursive: true });
+      chmodSync(appRoot, 0o777);
+      const run = runBin(home, ['--version'], { env: { OPENAPI_MCP_TEST_FOREIGN: appRoot } });
+      expect(run.status).toBe(0);
+      expect(existsSync(join(appRoot, 'compile-cache'))).toBe(false);
+      expect(modeOf(appRoot)).toBe(0o777);
     }, 60_000);
 
     it('starts without a cache instead of following a planted symlink', () => {
       const home = freshHome();
       const elsewhere = freshHome();
       symlinkSync(elsewhere, join(home, '.kaisers-io'));
-      expect(runVersion(home)).toBe(0);
+      expect(runBin(home).status).toBe(0);
       expect(readdirSync(elsewhere)).toEqual([]);
+    }, 60_000);
+
+    it('closes an open app root for the spec cache with the compile cache off', () => {
+      const home = freshHome();
+      const appRoot = join(home, '.kaisers-io', 'openapi-mcp');
+      mkdirSync(appRoot, { recursive: true });
+      chmodSync(appRoot, 0o775);
+      const run = runBin(home, ['--json', 'tools', '--spec', petstore], {
+        env: { NODE_DISABLE_COMPILE_CACHE: '1' },
+      });
+      expect(run.status).toBe(0);
+      expect(existsSync(join(appRoot, 'compile-cache'))).toBe(false);
+      expect(modeOf(appRoot)).toBe(0o700);
+      expect(readdirSync(join(appRoot, 'cache'))).toHaveLength(1);
+    }, 60_000);
+
+    it('refuses a spec cache in an app root of another user', () => {
+      const home = freshHome();
+      const appRoot = join(home, '.kaisers-io', 'openapi-mcp');
+      mkdirSync(appRoot, { recursive: true });
+      chmodSync(appRoot, 0o777);
+      const run = runBin(home, ['tools', '--spec', petstore], {
+        env: { NODE_DISABLE_COMPILE_CACHE: '1', OPENAPI_MCP_TEST_FOREIGN: appRoot },
+      });
+      expect(run.status).toBe(3);
+      expect(run.stderr).toContain(
+        `openapi-mcp will not use ${appRoot}: it belongs to another user. Check who created it, then remove it or make it yours with chown.`,
+      );
+      expect(existsSync(join(appRoot, 'cache'))).toBe(false);
+      expect(modeOf(appRoot)).toBe(0o777);
     }, 60_000);
   },
 );

@@ -160,6 +160,7 @@ takes every serve option`. Run `check` with the full serve command line instead.
 | `is locked by another openapi-mcp process`, `openapi_mcp_status` with `cacheLock: stale` | another process holds the entry's lock, or a dead one left it | wait; if that process is gone, ask the user before `cache unlock` (with `--force` only when the text says so) |
 | `changed while this run was reading it`, `another openapi-mcp process changed it` | two processes updated the cache at once | run the command again |
 | `is a symlink, which is not allowed`, `exists and is not a directory`, `the spec cache could not`, `cache file` with `-byte budget` | the cache folder under `~/.kaisers-io/openapi-mcp/cache` is broken | `openapi-mcp doctor` shows the folder; the user fixes it |
+| `openapi-mcp will not use <folder>: it belongs to another user`, `openapi-mcp will not use <folder>: it is not a plain directory (a symlink or a file)` | on macOS or Linux, `~/.kaisers-io/` or a folder in `~/.kaisers-io/openapi-mcp/` belongs to another user or is a link, so the server refuses to keep its spec cache there | the user checks who created the folder, then removes it or makes it theirs with `chown`; a link is replaced with a folder of the user's own. Do not change its owner or mode yourself |
 
 Cache commands are the user's decision. They fail with `cache clear needs an explicit target`
 (pass `--spec`, `--id` or `--all`; an `--id` is the 16-character id `cache list` prints),

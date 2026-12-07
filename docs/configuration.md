@@ -14,7 +14,9 @@ Claude Code, `config.toml` for Codex; see [hosts.md](hosts.md)).
 The CLI keeps its files in `~/.kaisers-io/openapi-mcp/` (`%USERPROFILE%\.kaisers-io\openapi-mcp\`
 on Windows). It creates every folder there private to you: mode `0700` on macOS and Linux, and on
 Windows through the access control list of your user profile (see
-[security.md](security.md#windows)).
+[security.md](security.md#windows)). On macOS and Linux, a folder there that already exists must
+be a plain folder of yours: if `~/.kaisers-io/` or a folder in it belongs to another user or is a
+link, the CLI starts without the compile cache and refuses to use the spec cache.
 
 | Folder | What it holds | Managed by |
 |---|---|---|

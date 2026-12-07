@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Every directory the CLI creates under `~/.kaisers-io/` is closed to other users from the
+  moment it exists**, whatever the umask, and ends up `0700`. On macOS and Linux, a directory
+  there that already exists must be a plain directory of the current user before the CLI uses
+  it. The CLI sets `~/.kaisers-io/openapi-mcp/` and the spec cache directories in it to `0700`,
+  and `~/.kaisers-io/` only when other users can write to it. A directory of another user, or a
+  link, leaves the compile cache off, and the spec cache stops with
+  `openapi-mcp will not use <dir>: it belongs to another user` or
+  `it is not a plain directory (a symlink or a file)`. The check holds with
+  `NODE_DISABLE_COMPILE_CACHE=1` too.
+
 ## [0.12.3] - 2026-12-06
 
 ### Changed

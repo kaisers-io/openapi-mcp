@@ -19,6 +19,7 @@ import { homedir, hostname as osHostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { cachePathTypeError, validationError } from '@kaisers-io/openapi-mcp-core';
+import { checkAppDirs } from './app-dirs.ts';
 import type { CacheFs, CacheRuntime, PinnedDeps } from '@kaisers-io/openapi-mcp-core';
 import type { fetch as UndiciFetch } from 'undici';
 
@@ -300,7 +301,13 @@ const realCacheFs = (): CacheFs => ({
     // EACCES, because the intermediate component is created 0600 and has no
     // execute bit, so nothing can be created inside it, and a leaf-only
     // chmod never runs. Walk the missing suffix instead, creating each
-    // component and chmod'ing it immediately.
+    // component and chmod'ing it immediately. Created 0700 from the start, so
+    // no other user can enter it before the chmod (which still repairs a
+    // restrictive umask such as 0177 that would drop the search bit).
+    //
+    // The directories openapi-mcp owns above `path` are checked first: the
+    // walk below stops at the first one that exists and never looks at it.
+    await checkAppDirs(homedir(), path);
     const missing: string[] = [];
     let cursor = path;
     for (;;) {
@@ -321,7 +328,7 @@ const realCacheFs = (): CacheFs => ({
     }
     for (const component of missing) {
       try {
-        await mkdir(component);
+        await mkdir(component, { mode: 0o700 });
       } catch (error) {
         // A concurrent process may have created it between our stat and our
         // mkdir; anything else is a real failure

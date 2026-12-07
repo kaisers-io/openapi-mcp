@@ -614,7 +614,8 @@ A concrete path matches before a template, as OpenAPI defines. Templates are not
 each other: when two templates match and one of them is not exposed, the server refuses the
 request. Matching that ignores letter case can only add a refusal, never allow a request.
 Such matching folds case through upper case too, as an upstream that compares in upper case
-does: `ſ` counts as `s` and `ı` as `i`.
+does: `ſ` counts as `s` and `ı` as `i`. Case mapping that depends on a locale, such as the
+Turkic rule that lowercases `İ` to `i`, is not folded.
 
 The same holds for the ways common servers rewrite a path before routing. The server tries each
 of these readings:
@@ -785,8 +786,15 @@ expose.
 ## Windows
 
 The spec cache is a trust store: its accepted baseline decides which tools a model gets. On
-Linux and macOS POSIX modes keep it private. The server sets every directory to `0700` and
-every file to `0600` explicitly, whatever the umask. Windows does not enforce POSIX modes:
+Linux and macOS POSIX modes keep it private. The server creates every directory with mode `0700`
+and every file with mode `0600`, and sets the mode again afterwards, whatever the umask. Before
+it uses `~/.kaisers-io/openapi-mcp/` and the cache directories in it, it checks each one that
+already exists: it must be a plain directory, not a link, and belong to you. The server then
+sets it to `0700` if its mode differs. `~/.kaisers-io/` must be a plain directory of yours too;
+the server leaves its mode alone unless other users can write to it, and then sets it to
+`0700`. If one of them belongs to another user or is a link, the server refuses to use the
+cache and says which directory it is. Remove that directory, or make it yours with `chown`.
+Windows does not enforce POSIX modes:
 `chmod` there only toggles the read-only attribute, and `stat` reports `666` after
 `chmod 0600` (measured on `windows-latest`). The same calls run but protect nothing. On
 Windows the cache is private through the **access control list (ACL) it inherits** instead:

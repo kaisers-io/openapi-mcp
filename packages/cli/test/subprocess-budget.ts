@@ -65,7 +65,7 @@ export const REAL_SPEC_FILE = 'test/filters-real-specs.test.ts';
 // repository root, so files of any package can be listed.
 export const LIGHT_SUBPROCESS_FILES: Readonly<Record<string, string>> = {
   'packages/cli/test/context.test.ts':
-    'one spawnSync of `node -e` that loads context.ts only (umask probe), plus `icacls` on Windows (ACL check), not the CLI',
+    'two spawnSyncs of `node -e` that load context.ts only (umask probes), plus `icacls` on Windows (ACL check), not the CLI',
   'packages/core/test/images-store.test.ts':
     '`icacls` on Windows only (ACL check of the image folder), not the CLI',
   'packages/core/test/http-token-docs.test.ts':
