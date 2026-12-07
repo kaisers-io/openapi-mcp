@@ -867,12 +867,15 @@ host config is what the configuring skill is for, so the workflow waives this ri
 Both waivers are in `pnpm skills:audit`
 (`--ignore-risks third_party_content_exposure,modifying_system_services`). When the scan runs,
 every other risk and any scanner failure fail the job. It does not run on pull requests from forks
-or from Dependabot, and without `SNYK_TOKEN` it passes with a warning instead of scanning: a green
-`snyk` check alone does not show that the skills were scanned. The scanner cannot limit a waiver to
-one finding: it hides every finding of a waived risk, in either skill. Two kinds of change therefore
-need a review by hand against the rules above, since the scan will not report them: which outside
-content a skill reads or what it does with it, and which config, files or commands a skill changes
-or runs without the user agreeing first.
+or from Dependabot, and on a pull request or push without `SNYK_TOKEN` it passes with a warning
+instead of scanning: a green `snyk` check alone does not show that the skills were scanned. The
+step summary names the commit it scanned. It also runs daily on `main`, and a maintainer can scan
+any commit, a fork's included, with `gh workflow run skill-audit.yml -f ref=<sha>`: main's workflow
+reads that commit's `skills/` as data and runs none of its scripts. The scanner cannot limit a
+waiver to one finding: it hides every finding of a waived risk, in either skill. Two kinds of change
+therefore need a review by hand against the rules above, since the scan will not report them: which
+outside content a skill reads or what it does with it, and which config, files or commands a skill
+changes or runs without the user agreeing first.
 
 ## Dependency audit (maintainers)
 

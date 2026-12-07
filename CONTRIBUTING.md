@@ -57,7 +57,7 @@ they run these jobs:
 
 | Job | What it does |
 |---|---|
-| `ci` / check | `pnpm check` on Ubuntu and macOS, each on the dev pin, the latest Node 26 and both Node floors (24.11.0 and 22.19.0) |
+| `ci` / check | `pnpm check` on Ubuntu on the dev pin, the latest Node 26 and both Node floors (24.11.0 and 22.19.0), and on macOS on the dev pin. A push to `main` also runs the three other Node versions on macOS |
 | `ci` / windows | `pnpm test` on Windows, on every pull request and on `main` |
 | `ci` / filters-real-specs | `pnpm test:real-specs` on Linux, macOS and Windows: the filters against the real GitHub, Stripe and DigitalOcean specs, downloaded from commit-pinned URLs and checked by sha256 |
 | `ci` / bundle-determinism | builds twice and requires byte-identical output |
@@ -67,7 +67,7 @@ they run these jobs:
 | `ci` / zizmor | lints the workflows themselves, and fails when it cannot load one (`--strict-collection`) |
 | `bench` | builds your branch and its base in the same job and benchmarks both, interleaved; skipped for documentation-only changes (see [Benchmarks](#benchmarks)) |
 | `codeql` | code scanning, on every pull request |
-| `skill-audit` | scans the skills for injected instructions and exfiltration patterns, on pull requests that change `skills/` or the root `package.json`: `static` with Cisco's skill scanner, `snyk` with Snyk Agent Scan (`pnpm skills:audit`). `snyk` needs the `SNYK_TOKEN` secret, so it is skipped on pull requests from forks and from Dependabot |
+| `skill-audit` | scans the skills for injected instructions and exfiltration patterns, on pull requests that change `skills/` or the root `package.json`: `static` with Cisco's skill scanner, `snyk` with Snyk Agent Scan (`pnpm skills:audit`). `snyk` needs the `SNYK_TOKEN` secret, so it is skipped on pull requests from forks and from Dependabot. Its hosted scan has a daily quota (error `X007`), so `snyk` also runs daily on `main` and on demand (see [Releasing](#releasing)) |
 | `audit` | `pnpm audit` over the whole lockfile and `npm audit` over the Inspector's lockfile, on pull requests that change dependencies (see [Dependency audit](#dependency-audit)) |
 
 `pnpm check` runs the tests with coverage, including the lines that only run inside spawned
@@ -318,12 +318,19 @@ not edit version numbers by hand:
    current one, writes the version to every site and turns `## [Unreleased]` in `CHANGELOG.md`
    and `packages/cli/CHANGELOG.md` into `## [x.y.z] - <date>`. Review it with `git diff`.
 2. Open a pull request and merge it.
-3. Tag the merge commit on `main` as `vx.y.z` and push the tag. The `release` workflow checks
+3. Before you tag, check two runs for the merge commit. Its `ci` run on `main` must be green:
+   pull requests run `check` on macOS on the dev pin only, so this run is the first one with
+   every Node version on macOS, and the `release` workflow does not repeat it. And a `snyk` job
+   of `skill-audit` must have passed for that commit, from the push, the daily schedule or a
+   dispatch. A quota failure (`X007`) is no verdict. To scan the commit on demand, run
+   `gh workflow run skill-audit.yml -f ref=<sha>` with the full commit SHA; the step summary
+   names the commit it scanned.
+4. Tag the merge commit on `main` as `vx.y.z` and push the tag. The `release` workflow checks
    that the tag, every version site and the changelog heading agree, and that the version is
    newer than the one npm serves as `latest`. The `publish` job then waits for approval in the
    `npm-publish` environment and publishes to npm with a provenance attestation. The `announce`
    job creates the GitHub release from the version's changelog section.
-4. The `verify-published` job waits until npm serves the version, installs it from the registry
+5. The `verify-published` job waits until npm serves the version, installs it from the registry
    on Linux, macOS and Windows, and runs `scripts/smoke-cli.sh` against it. On Windows that
    includes a spec given as an absolute drive path. A failure there cannot stop the release,
    which is already public. Deprecate the version and ship a fix.

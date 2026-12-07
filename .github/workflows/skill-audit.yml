@@ -4,8 +4,11 @@ name: skill-audit
 # `static` (Cisco's skill scanner, credential-free, so pull requests from forks are covered) and
 # `snyk` (Snyk Agent Scan, the engine behind one of the verdicts skills.sh publishes).
 #
-# Path-filtered: only a change to a skill, this workflow or the root package.json can change the
-# result, and the Snyk job uploads the skills' text to a hosted API.
+# Pull requests and pushes are path-filtered: only a change to a skill, this workflow or the root
+# package.json can change the result, and the Snyk job uploads the skills' text to a hosted API.
+# The hosted scan has a small daily quota that pull request runs often use up, so `snyk` also runs
+# once a day on main and on demand. `gh workflow run skill-audit.yml -f ref=<sha>` scans the skills
+# of an exact commit, for example a release candidate (CONTRIBUTING.md, "Releasing").
 #
 # Both scanners are Python packages run through uvx; they and uv are pinned to exact versions at
 # least a week old, as Dependabot's cooldown does for the other dependencies. Dependabot does not
@@ -23,6 +26,14 @@ on:
     paths: ['skills/**', '.github/workflows/skill-audit.yml', 'package.json']
   pull_request:
     paths: ['skills/**', '.github/workflows/skill-audit.yml', 'package.json']
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Full 40-character commit SHA whose skills/ to scan (empty scans main)
+        required: false
+        default: ''
 permissions:
   contents: read
 # Superseded pull request runs are cancelled; runs on main never are (see ci.yml). Cancelling also
@@ -35,7 +46,9 @@ env:
 jobs:
   # Different engine from Snyk's, and different findings: injected instructions, exfiltration
   # patterns, malicious code, obfuscation.
+  # Pull requests and pushes only: a scheduled or dispatched run is there for `snyk`.
   static:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
@@ -52,25 +65,52 @@ jobs:
   # secrets rather than Actions secrets. Both would fail on an empty token rather than on a finding.
   # main picks the change up on push. `pull_request_target` would hand repository secrets to
   # PR-controlled content and is not an option.
-  # Until the secret exists in the repository, the job passes with a warning and scans nothing; once
-  # it is set, every run scans. SNYK_TOKEN is a personal token and expires: an expired one fails the
-  # job the same way a finding does, and a log line asking to set SNYK_TOKEN means the token, not
-  # the skill.
+  # Until the secret exists in the repository, a push or pull request run passes with a warning and
+  # scans nothing; a scheduled or dispatched run fails, because a verdict is its only purpose. Once
+  # the secret is set, every run scans. SNYK_TOKEN is a personal token and expires.
+  # A failed scan names its cause in the step summary: findings, the daily quota (X007, no verdict,
+  # dispatch again the next day), a rejected token, or another scanner error.
+  #
+  # A dispatched run with `ref` runs this workflow and package.json from main, which hold the token,
+  # and checks the requested commit out into .candidate as data. Only its skills/ is copied over
+  # main's, after the guard below; none of its scripts or workflows runs. A dispatch from any other
+  # branch fails, since that branch's workflow would get the token.
   snyk:
     if: >
       github.actor != 'dependabot[bot]' &&
-      (github.event_name == 'push' ||
+      (github.event_name != 'pull_request' ||
        github.event.pull_request.head.repo.full_name == github.repository)
     timeout-minutes: 10
     runs-on: ubuntu-latest
     env:
       SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+      REF: ${{ inputs.ref }}
     steps:
+      - if: github.event_name == 'workflow_dispatch'
+        name: check the dispatch
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::dispatch skill-audit from main and pass the commit as -f ref=<sha>; this run's workflow comes from $GITHUB_REF"
+            exit 1
+          fi
+          if [ -n "$REF" ] && ! [[ "$REF" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::ref must be a full 40-character lowercase commit SHA"
+            exit 1
+          fi
       - if: env.SNYK_TOKEN == ''
-        run: echo "::warning::SNYK_TOKEN is not set in this repository's Actions secrets, so Snyk Agent Scan did not run"
+        run: |
+          echo "::warning::SNYK_TOKEN is not set in this repository's Actions secrets, so Snyk Agent Scan did not run"
+          echo "Snyk Agent Scan did not run: SNYK_TOKEN is not set." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$GITHUB_EVENT_NAME" = schedule ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            exit 1
+          fi
       - if: env.SNYK_TOKEN != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - if: env.SNYK_TOKEN != '' && env.REF != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: '${{ env.REF }}', path: .candidate, persist-credentials: false }
       - if: env.SNYK_TOKEN != ''
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - if: env.SNYK_TOKEN != ''
@@ -79,14 +119,30 @@ jobs:
       # --dangerously-run-mcp-servers (below) starts every stdio MCP server configured in the scanned
       # tree, with SNYK_TOKEN in its environment. skills/ holds only Markdown and the agents'
       # openai.yaml, so there is none; this step keeps it that way instead of trusting a comment.
+      # It also refuses symbolic links and submodules, which could point the upload outside skills/.
+      # With `ref`, it checks the candidate and then puts the candidate's skills/ in place of main's.
       - if: env.SNYK_TOKEN != ''
         name: refuse files the scanner could read as MCP configuration
         run: |
           set -euo pipefail
-          unexpected=$(git ls-files skills | grep -vE '(\.md|/agents/openai\.yaml)$' || true)
+          tree=.
+          if [ -n "$REF" ]; then tree=.candidate; fi
+          unexpected=$(git -C "$tree" ls-files skills | grep -vE '(\.md|/agents/openai\.yaml)$' || true)
           if [ -n "$unexpected" ]; then
             echo "::error::skills/ may hold only Markdown and agents/openai.yaml before Snyk Agent Scan runs MCP servers it finds: $unexpected"
             exit 1
+          fi
+          links=$(git -C "$tree" ls-files -s skills | awk '$1 != "100644" && $1 != "100755"')
+          if [ -n "$links" ]; then
+            echo "::error::skills/ may hold only regular files: $links"
+            exit 1
+          fi
+          scanned=$(git -C "$tree" rev-parse HEAD)
+          echo "Snyk Agent Scan scans skills/ of $scanned ($GITHUB_EVENT_NAME)"
+          echo "Scanned skills/ of \`$scanned\` ($GITHUB_EVENT_NAME)." >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$REF" ]; then
+            rm -rf skills
+            cp -R .candidate/skills skills
           fi
       - if: env.SNYK_TOKEN != ''
         run: pipx install uv==0.13.6
@@ -111,5 +167,27 @@ jobs:
       # skills/_shared (no SKILL.md) is not scanned as a skill.
       # Snyk's judges are LLM-based and not deterministic. Re-run a lone red result and reproduce it
       # with `pnpm skills:audit` before acting on it.
+      # The scanner prints wrapped lines; a wide COLUMNS keeps the phrases below on one line.
       - if: env.SNYK_TOKEN != ''
-        run: pnpm skills:audit
+        name: pnpm skills:audit
+        env:
+          COLUMNS: 1000
+        run: |
+          set -euo pipefail
+          status=0
+          pnpm skills:audit 2>&1 | tee "$RUNNER_TEMP/snyk.log" || status=$?
+          log="$RUNNER_TEMP/snyk.log"
+          if [ "$status" -eq 0 ]; then
+            verdict="passed: no findings"
+          elif grep -q 'risks found' "$log"; then
+            verdict="failed: findings (see the log)"
+          elif grep -q 'Daily usage limit' "$log"; then
+            verdict="failed: daily quota of the hosted scan used up (X007), no verdict; dispatch again later"
+          elif grep -qE 'Unauthorized|SNYK_TOKEN' "$log"; then
+            verdict="failed: SNYK_TOKEN was rejected (expired or revoked), no verdict"
+          else
+            verdict="failed: scanner or runtime error (see the log), no verdict"
+          fi
+          echo "Snyk Agent Scan $verdict"
+          echo "Snyk Agent Scan $verdict." >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
