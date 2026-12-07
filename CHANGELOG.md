@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.4] - 2026-12-07
+
 ### Fixed
 
 - **Every directory the CLI creates under `~/.kaisers-io/` is closed to other users from the
