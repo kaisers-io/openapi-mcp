@@ -14,7 +14,7 @@ import { createStreamableHttpServer } from '../src/server/sdk/streamable-http.ts
 import type { StreamableHttpServerHandle } from '../src/server/sdk/streamable-http.ts';
 import { loopbackTransport, makeKey, signJwt, startIssuer } from './helpers/oauth-issuer.ts';
 import type { TestIssuer, TestKey } from './helpers/oauth-issuer.ts';
-import { freePort } from './helpers/free-port.ts';
+import { listenOnFreePort } from './helpers/free-port.ts';
 
 // The HTTP front door in OAuth resource-server mode, end to end over real
 // sockets: Protected Resource Metadata, the 401/403 challenges, and a valid
@@ -71,52 +71,56 @@ type Running = {
 const running: Running[] = [];
 
 const start = async (served = snapshot): Promise<Running> => {
-  const port = await freePort();
   const key = makeKey('ES256', 'k1');
   const issuer = await startIssuer([key]);
-  const audience = `http://127.0.0.1:${String(port)}/mcp`;
-  const oauth = await createOAuthResourceServer(
-    {
-      issuer: issuer.issuer,
-      audience,
-      requiredScopes: ['mcp:tools'],
-      allowPrivateNetwork: false,
-      timeoutMs: 5000,
-    },
-    { transport: loopbackTransport, now: () => Date.now() },
-  );
   const errors: string[] = [];
+  const calls = { count: 0 };
+  const executor: ToolExecutor = () => {
+    calls.count += 1;
+    return Promise.resolve(textOutcome('upstream ok', false));
+  };
+  // The audience names the port, so it is rebuilt with the server for a new one
+  const audienceFor = (port: number): string => `http://127.0.0.1:${String(port)}/mcp`;
+  const { server, port } = await listenOnFreePort(async (free) => {
+    const oauth = await createOAuthResourceServer(
+      {
+        issuer: issuer.issuer,
+        audience: audienceFor(free),
+        requiredScopes: ['mcp:tools'],
+        allowPrivateNetwork: false,
+        timeoutMs: 5000,
+      },
+      { transport: loopbackTransport, now: () => Date.now() },
+    );
+    return createStreamableHttpServer({
+      name: 'oauth-test',
+      version: '1.0.0',
+      snapshot: served,
+      dispatcherDeps: {
+        limiter: { consume: () => true, retryAfterMs: () => 0 },
+        now: () => Date.now(),
+        executor,
+        metaExecutor: createMetaExecutor(),
+        redactor: createRedactor([]),
+      },
+      guard: { allowedOrigins: new Set(), allowedHost: oauth.publicHost, oauth },
+      port: free,
+      onError: (error) => {
+        errors.push(error.message);
+      },
+    });
+  });
   const entry: Running = {
     issuer,
     key,
-    server: undefined as unknown as StreamableHttpServerHandle,
+    server,
     port,
-    audience,
+    audience: audienceFor(port),
     errors,
-    executorCalls: 0,
-  };
-  const executor: ToolExecutor = () => {
-    entry.executorCalls += 1;
-    return Promise.resolve(textOutcome('upstream ok', false));
-  };
-  entry.server = createStreamableHttpServer({
-    name: 'oauth-test',
-    version: '1.0.0',
-    snapshot: served,
-    dispatcherDeps: {
-      limiter: { consume: () => true, retryAfterMs: () => 0 },
-      now: () => Date.now(),
-      executor,
-      metaExecutor: createMetaExecutor(),
-      redactor: createRedactor([]),
+    get executorCalls() {
+      return calls.count;
     },
-    guard: { allowedOrigins: new Set(), allowedHost: oauth.publicHost, oauth },
-    port,
-    onError: (error) => {
-      errors.push(error.message);
-    },
-  });
-  await entry.server.listen();
+  };
   running.push(entry);
   return entry;
 };

@@ -16,3 +16,27 @@ export const freePort = async (): Promise<number> => {
   await once(server, 'close');
   return port;
 };
+
+const START_ATTEMPTS = 3;
+
+// Builds a server for a fresh port and listens on it. The port is not reserved
+// between freePort and listen(), so a server that loses it to another process
+// (EADDRINUSE) is built again for a new port; `make` builds everything that
+// names the port. The server is our own, so a successful listen() is proof
+// enough that requests to the port reach it.
+export const listenOnFreePort = async <Server extends { listen: () => Promise<void> }>(
+  make: (port: number) => Server | Promise<Server>,
+): Promise<{ server: Server; port: number }> => {
+  for (let attempt = 1; ; attempt += 1) {
+    const port = await freePort();
+    const server = await make(port);
+    try {
+      await server.listen();
+      return { server, port };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE' || attempt === START_ATTEMPTS) {
+        throw error;
+      }
+    }
+  }
+};

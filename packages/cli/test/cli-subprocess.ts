@@ -2,7 +2,9 @@ import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { SUBPROCESS_WAIT_MS } from './subprocess-budget.ts';
 
 // What the subprocess suites spawn: the CLI's TypeScript source, run by Node's
 // type stripping (src/index.ts runs the CLI when it is the main module). Not
@@ -48,16 +50,70 @@ export const stopChild = async (proc: ChildProcess): Promise<void> => {
   clearTimeout(fallback);
 };
 
-// A loopback port the OS has just assigned and released, for `serve --http
+// A port the OS has just assigned on `host` and released, for `serve --http
 // --port`: the CLI needs the number up front (its Host allowlist names it). A
 // fixed port collides with any other run on the same machine, a parallel
-// worktree or a second CI job, and the test may then talk to that run's server.
-export const freePort = async (): Promise<number> => {
+// worktree or a second CI job. The port is not reserved, so start servers on
+// it with startOnFreePort.
+export const freePort = async (host = '127.0.0.1'): Promise<number> => {
   const server = createServer();
-  server.listen(0, '127.0.0.1');
+  server.listen(0, host);
   await once(server, 'listening');
   const { port } = server.address() as AddressInfo;
   server.close();
   await once(server, 'close');
   return port;
+};
+
+const START_ATTEMPTS = 3;
+const READY_POLL_MS = 50;
+
+// Starts a server child on a fresh port and resolves once `ready(port)` is
+// true. `ready` must be a check only this child can pass, such as a request
+// with a credential made for this run: another process may bind the port
+// between freePort and the child, and its answer must not count. A child that
+// exits with EADDRINUSE lost that race and is started again on a new port; any
+// other exit, or no readiness in time, fails with the child's stderr.
+export const startOnFreePort = async <Child extends ChildProcess>(
+  start: (port: number) => Child | Promise<Child>,
+  ready: (port: number) => Promise<boolean>,
+  host = '127.0.0.1',
+): Promise<{ child: Child; port: number }> => {
+  for (let attempt = 1; ; attempt += 1) {
+    const port = await freePort(host);
+    const child = await start(port);
+    const stderr: Buffer[] = [];
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderr.push(chunk);
+    });
+    const exited = (async () => {
+      await once(child, 'exit');
+      return 'exited' as const;
+    })();
+    const polled = (async () => {
+      const deadline = Date.now() + SUBPROCESS_WAIT_MS;
+      while (Date.now() < deadline && child.exitCode === null && child.signalCode === null) {
+        try {
+          if (await ready(port)) {
+            return 'ready' as const;
+          }
+        } catch {
+          // Nothing listens yet
+        }
+        await sleep(READY_POLL_MS);
+      }
+      return 'not ready' as const;
+    })();
+    const outcome = await Promise.race([exited, polled]);
+    if (outcome === 'ready') {
+      return { child, port };
+    }
+    await stopChild(child);
+    const text = Buffer.concat(stderr).toString('utf8');
+    if (!text.includes('EADDRINUSE') || attempt === START_ATTEMPTS) {
+      throw new Error(
+        `the server on port ${String(port)} ${outcome === 'exited' ? 'exited' : 'never became ready'}: ${text}`,
+      );
+    }
+  }
 };

@@ -24,7 +24,7 @@ import type {
   ToolExecutor,
 } from '../src/index.ts';
 import { createStreamableHttpServer } from '../src/server/sdk/streamable-http.ts';
-import { freePort } from './helpers/free-port.ts';
+import { listenOnFreePort } from './helpers/free-port.ts';
 
 // TIER: every HTTP assertion below drives the REAL transport factory
 // (createStreamableHttpServer) over a loopback socket, not createMcpHandler
@@ -300,9 +300,9 @@ const snapshotFromFixture = async (name: string): Promise<ServerSnapshot> => {
 
 describe('2026-07-28 wire conformance — schema byte fidelity', () => {
   it('serves a tool inputSchema byte-identically, key order included — no re-serialization anywhere between the snapshot and the socket', async () => {
-    const port = await freePort();
-    const server = makeServer(port, buildProbeSnapshot());
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) =>
+      makeServer(free, buildProbeSnapshot()),
+    );
     try {
       const {
         status,
@@ -336,9 +336,7 @@ describe('2026-07-28 wire conformance — schema byte fidelity', () => {
 
 describe('2026-07-28 wire conformance — result stamping', () => {
   it('stamps resultType, ttlMs, cacheScope and the serverInfo _meta onto tools/list', async () => {
-    const port = await freePort();
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       const { status, envelope: payload } = await post(
         port,
@@ -366,8 +364,6 @@ describe('2026-07-28 wire conformance — result stamping', () => {
   }, 15_000);
 
   it('leaves a title out of the serverInfo stamp once it holds a secret registered at runtime', async () => {
-    // Outside every other suite's ports (see server-http-oauth-transport.test.ts)
-    const port = await freePort();
     const secret = 'example-token-not-a-secret';
     const built = buildTools([namedOp], { reservedHeaders: SYSTEM_HEADERS, openapiVersion: '3.1' });
     const snapshot = buildSnapshot(built, {
@@ -377,8 +373,7 @@ describe('2026-07-28 wire conformance — result stamping', () => {
       deadPatterns: [],
     });
     const redactor = createRedactor([]);
-    const server = makeServer(port, snapshot, redactor);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free, snapshot, redactor));
     try {
       const stamp = async (id: number): Promise<unknown> => {
         const answer = await post(port, modernHeaders('tools/list'), modernBody(id, 'tools/list'));
@@ -393,9 +388,7 @@ describe('2026-07-28 wire conformance — result stamping', () => {
   }, 15_000);
 
   it('stamps the same result fields onto server/discover — the SDK-installed modern-only method, reachable only because the entry marks the instance modern', async () => {
-    const port = await freePort();
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       const { status, envelope: payload } = await post(
         port,
@@ -425,9 +418,7 @@ describe('2026-07-28 wire conformance — result stamping', () => {
 
 describe('2026-07-28 wire conformance — request validation ladder', () => {
   it('rejects a modern-header request whose _meta envelope omits the protocol-version key with 400 / -32602, naming the missing key', async () => {
-    const port = await freePort();
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       // The envelope is PRESENT but carries no protocol-version key, so the
       // body raises no era claim at all; the modern MCP-Protocol-Version
@@ -447,9 +438,7 @@ describe('2026-07-28 wire conformance — request validation ladder', () => {
   }, 15_000);
 
   it('rejects an Mcp-Method header that disagrees with the body method with 400 / -32020', async () => {
-    const port = await freePort();
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       const { status, envelope: payload } = await post(
         port,
@@ -465,9 +454,7 @@ describe('2026-07-28 wire conformance — request validation ladder', () => {
   }, 15_000);
 
   it('rejects a tools/call that omits the required Mcp-Name header with 400 / -32020', async () => {
-    const port = await freePort();
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       const { status, envelope: payload } = await post(
         port,
@@ -482,9 +469,7 @@ describe('2026-07-28 wire conformance — request validation ladder', () => {
   }, 15_000);
 
   it('answers an unsupported protocol revision with 400 / -32022 and the supported list', async () => {
-    const port = await freePort();
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       // Header AND envelope name the same unknown-but-modern-looking
       // revision: a disagreement between the two would be answered by the
@@ -506,9 +491,7 @@ describe('2026-07-28 wire conformance — request validation ladder', () => {
   }, 15_000);
 
   it('answers `ping` — removed from the 2026-07-28 method registry — with -32601', async () => {
-    const port = await freePort();
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     try {
       const { status, envelope: payload } = await post(
         port,
@@ -528,9 +511,7 @@ describe('2026-07-28 wire conformance — request validation ladder', () => {
 
 describe('2026-07-28 wire conformance — subscriptions/listen', () => {
   it('acknowledges first with an EMPTY honored filter (listChanged:false is advertised), then closes with an empty result at teardown', async () => {
-    const port = await freePort();
-    const server = makeServer(port);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free));
     const controller = new AbortController();
     try {
       const res = await fetch(urlFor(port), {
@@ -682,9 +663,7 @@ describe('2026-07-28 wire conformance — discover tool mode (issue kaisers-io/o
   };
 
   const listOver = async (snapshot: ServerSnapshot) => {
-    const port = await freePort();
-    const server = makeServer(port, snapshot);
-    await server.listen();
+    const { server, port } = await listenOnFreePort((free) => makeServer(free, snapshot));
     try {
       return await post(port, modernHeaders('tools/list'), modernBody(1, 'tools/list'));
     } finally {
@@ -719,9 +698,7 @@ describe('2026-07-28 wire conformance — discover tool mode (issue kaisers-io/o
 
   it('serves call_operation over the socket with the same result as the direct tool call', async () => {
     const callOver = async (snapshot: ServerSnapshot, name: string, args: unknown) => {
-      const port = await freePort();
-      const server = makeServer(port, snapshot);
-      await server.listen();
+      const { server, port } = await listenOnFreePort((free) => makeServer(free, snapshot));
       try {
         return await post(
           port,
