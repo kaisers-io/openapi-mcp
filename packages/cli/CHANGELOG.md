@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The CLI bundles the MCP TypeScript SDK 2.5.0.** It brings opt-in OpenTelemetry, which
+  openapi-mcp leaves off, so tool definitions, tool results and messages stay the same. Its new
+  dependency `@opentelemetry/api` adds about 4 KB to the bundle.
+
 ## [0.12.4] - 2026-12-07
 
 ### Fixed
