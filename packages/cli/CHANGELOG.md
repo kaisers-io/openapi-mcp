@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.5] - 2026-12-21
+
 ### Changed
 
 - **The CLI bundles newer libraries.** @hono/node-server 2.1.13, which serves the HTTP transport,
