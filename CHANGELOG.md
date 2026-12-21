@@ -10,11 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **The CLI bundles newer libraries.** @hono/node-server 2.1.13, which serves the HTTP transport,
-  fixes eight advisories. Two of them let a request path get past path-based access control at a
-  reverse proxy: through percent-encoded dot segments, or through a `Host` header whose length
-  matches. Others make it send the text of an error raised while writing a response in the 500
-  body, crash on an invalid response header value, or leave a rejected upgrade request's socket
-  open. hono 4.13.27 fixes five advisories in its routers, its `validator()` and `app.mount()`.
+  fixes ten advisories since 2.1.8. Two of them let a request path get past path-based access
+  control at a reverse proxy: through percent-encoded dot segments, or through a `Host` header
+  whose length matches. Others make it send the text of an error raised while writing a response
+  in the 500 body, crash on an invalid response header value, or leave a rejected upgrade
+  request's socket open. hono 4.13.27 fixes nine advisories since 4.13.18, most of them in its
+  routers, its `validator()` and `app.mount()`.
   The MCP TypeScript SDK moves to 2.6.0 (@modelcontextprotocol/server) and 2.1.3
   (@modelcontextprotocol/node): its new extensions and OpenTelemetry support stay off, and the
   tools openapi-mcp lists and the results it returns are unchanged. re2js 2.11.0 brings no change
