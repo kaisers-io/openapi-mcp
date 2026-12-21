@@ -28,8 +28,8 @@ describe('serializeWithinBudget properties', () => {
     jsonValue(),
   );
 
-  it('is byte-identical to JSON.stringify with an unlimited budget', () => {
-    assert(
+  it('is byte-identical to JSON.stringify with an unlimited budget', async () => {
+    await assert(
       property(jsonValues, (value) => {
         expect(serializeWithinBudget(value, Infinity)).toBe(JSON.stringify(value));
       }),
@@ -37,8 +37,8 @@ describe('serializeWithinBudget properties', () => {
     );
   });
 
-  it('accepts at exactly the UTF-8 size and refuses one byte below it', () => {
-    assert(
+  it('accepts at exactly the UTF-8 size and refuses one byte below it', async () => {
+    await assert(
       property(jsonValues, (value) => {
         const bytes = Buffer.byteLength(JSON.stringify(value), 'utf8');
         expect(serializeWithinBudget(value, bytes)).toBe(JSON.stringify(value));

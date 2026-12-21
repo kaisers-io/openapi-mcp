@@ -58,11 +58,11 @@ jobs:
       # The same file guard as in `snyk`, without credentials, so pull requests from forks and
       # Dependabot are held to it too.
       - run: bash scripts/check-skill-files.sh
-      - run: pipx install uv==0.13.6
+      - run: pipx install uv==0.14.0
       # `scan-all skills` enumerates the skill directories below skills/; given one skill's own
       # directory it reports "No skills found to scan" and exits 0
       - run: >
-          uvx --from cisco-ai-skill-scanner==2.3.2 skill-scanner scan-all skills
+          uvx --from cisco-ai-skill-scanner==2.3.3 skill-scanner scan-all skills
           --policy balanced --recursive --fail-on-severity medium --format summary
   # Analysis is server-side and needs SNYK_TOKEN, an Actions secret. Two kinds of run cannot have it
   # and are skipped: pull requests from forks get no secrets, and Dependabot runs read Dependabot
@@ -142,7 +142,7 @@ jobs:
             rm -rf .candidate
           fi
       - if: env.SNYK_TOKEN != ''
-        run: pipx install uv==0.13.6
+        run: pipx install uv==0.14.0
       # `pnpm skills:audit` keeps the scanner pin in one place and runs here what a contributor runs
       # locally (no install needed: it only calls uvx). Its flags:
       #   --ci                          exit non-zero on any finding, and also when no token is

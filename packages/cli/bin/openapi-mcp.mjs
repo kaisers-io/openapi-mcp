@@ -42,7 +42,7 @@ const supported =
 if (!supported) {
   console.error(
     `openapi-mcp requires Node ${RANGE} (found v${process.versions.node}). ` +
-      'Install a supported Node version (e.g. "nvm install 24") and re-run.',
+      'Install a supported Node version (e.g. "nvm install 26") and re-run.',
   );
   process.exit(1);
 }
