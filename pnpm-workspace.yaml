@@ -31,7 +31,7 @@ overrides:
   # a dependency range that 2.1.8 satisfies, and pnpm warns once every range
   # admits a newer version, so the override can go. An edge that admits only
   # 1.x keeps 1.x; audit.yml is what flags that.
-  "@hono/node-server@": 2.1.8
+  "@hono/node-server@": 2.1.13
 # pnpm links agent skills that dependencies ship into the project's agent directories once
 # approved. The repository ships its own skills (skills/) and links no dependency's skill, so a
 # skill request is denied here; a build tool's skill is not ours to ship or review.

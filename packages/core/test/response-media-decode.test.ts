@@ -60,7 +60,7 @@ const PIECES = [
 ];
 
 describe('decodedForms — JSON escapes', () => {
-  it('decodes as the regex alternation did, at every level', () => {
+  it('decodes as the regex alternation did, at every level', async () => {
     const texts = array(constantFrom(...PIECES), { maxLength: 24 });
     const same = property(texts, (pieces) => {
       const text = pieces.join('');
@@ -70,7 +70,7 @@ describe('decodedForms — JSON escapes', () => {
         .map((form) => decodeEntities(form));
       expect(decodedForms(text, 4)).toStrictEqual([...json, ...entities]);
     });
-    assert(same, { numRuns: 20_000 });
+    await assert(same, { numRuns: 20_000 });
   });
 
   it.each([
