@@ -25,7 +25,7 @@ value), 3 validation (the spec, the cache, a budget, `--strict-filters`), 4 not 
 |---|---|---|
 | `Executable not found`, `ENOENT`, `command not found` | the host cannot find `npx`; GUI apps often lack the terminal's `PATH` | the directory of `node -p process.execPath` in `PATH`, or a start script that sets it |
 | `EINVAL` or "client closed" on Windows | `npx` is a `.cmd` file | `"command": "cmd"`, `"args": ["/d", "/c", "npx", ...]` |
-| `requires Node` | Node below 22.19, or 23 | install Node 24, then point the host at it |
+| `requires Node` | Node below 22.19, or 23 | install Node 26, then point the host at it |
 | timeout on the first start | `npx` downloads the package | raise the host's startup timeout (host file); start once by hand to fill the cache |
 | `MCP error -32000: Connection closed` | the process exited before the handshake | run `check`; its error is the reason |
 | Claude Code: Pending approval | a project server waits for approval | approve it in `/mcp` |

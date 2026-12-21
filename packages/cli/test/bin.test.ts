@@ -79,7 +79,7 @@ describe('Node floor: engines, docs, CI and the bin stub agree', SPAWN_BUDGET, (
   });
   const hint = (found: string): string =>
     `openapi-mcp requires Node ${floor} (found v${found}). ` +
-    'Install a supported Node version (e.g. "nvm install 24") and re-run.';
+    'Install a supported Node version (e.g. "nvm install 26") and re-run.';
 
   it('states the same `^MAJOR.MINOR.0 || ... || >=MAJOR.MINOR.0` range in every package.json', () => {
     expect(lines.length).toBeGreaterThan(0);
