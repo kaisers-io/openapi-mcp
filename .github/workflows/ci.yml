@@ -193,7 +193,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/zizmor"
           "$RUNNER_TEMP/zizmor/bin/pip" install --quiet --no-deps --only-binary :all: --require-hashes \
             -r /dev/stdin <<'REQUIREMENTS'
-          zizmor==1.31.1 --hash=sha256:58e878eb2dbd2c6183c105e1ac28c14f7dd1eca44a783f1fe2a69647d012c410
+          zizmor==1.33.1 --hash=sha256:49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151
           REQUIREMENTS
           "$RUNNER_TEMP/zizmor/bin/zizmor" --version
           "$RUNNER_TEMP/zizmor/bin/zizmor" --strict-collection --format github .
