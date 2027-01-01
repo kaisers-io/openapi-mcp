@@ -267,8 +267,8 @@ importers:
         specifier: 0.32.0
         version: 0.32.0
       re2js:
-        specifier: 2.11.0
-        version: 2.11.0
+        specifier: 2.13.0
+        version: 2.13.0
       undici:
         specifier: 8.14.1
         version: 8.14.1
@@ -1229,8 +1229,8 @@ packages:
   quickjs-emscripten-core@0.32.0:
     resolution: {integrity: sha512-QFnPfjFey8EqknSrSxe1hZrf1/8z7/6s1QzGOmKo6++02r7QRRX7ZoyNaZh7JuVjWsVW87KnQrbZqnHkOAzUyg==}
 
-  re2js@2.11.0:
-    resolution: {integrity: sha512-AUEYOZh80ndDTsO4lge/I158J/3DPdBMyl1Al7v01bRbLfbrmTAYY+QzJaNNhNosEyyl0JsPw6aXL/TOCrru0Q==}
+  re2js@2.13.0:
+    resolution: {integrity: sha512-h0k47YTLehBNpdNqdKHrufKAYnoONVmdJO48AIBKaAzQJDmi2mye7iR2TL/hz9bTuV42zc4LKbGaebJcYZWx0A==}
     engines: {node: '>=20.0.0'}
 
   require-from-string@2.0.2:
@@ -2106,7 +2106,7 @@ snapshots:
     dependencies:
       '@jitl/quickjs-ffi-types': 0.32.0
 
-  re2js@2.11.0: {}
+  re2js@2.13.0: {}
 
   require-from-string@2.0.2: {}
 
